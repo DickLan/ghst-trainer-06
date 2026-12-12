@@ -1,0 +1,11 @@
+[package]
+name = "leonida-sites"
+description = "Finds the title's cheat system and script natives in its mapped image by byte patterns (from Mandy's leonida-loader)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

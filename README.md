@@ -1,0 +1,26 @@
+# GHST Trainer 06 單機修改器
+
+06 是以 GHST Trainer v0.5.2 為基礎的 GTA VI 故事模式修改版。這份 Rust 原始碼包含修改器 DLL、繁體中文選單、鍵盤與滑鼠介面，以及用於 Xbox 版 1.0.2.1 的遊戲介面定義。Cargo 套件沿用上游版號 0.5.2，「06」是此衍生版的名稱。[上游基準](https://github.com/ghstace/ghst-trainer/tree/ce82c570c271ebfc2f510076862f09209f145394)
+
+## 06 的操作
+
+F4 或 F5 開關選單，可在設定裡保留其中一個。直式清單與雙欄滑鼠介面共用項目和快捷鍵。在支援搜尋的清單中，按主鍵盤 `/` 輸入英文名稱。載具與武器清單可同時顯示繁中和原名。
+
+採用下方的 06 設定範例時，可用 F11 切換永不通緝、F12 切換無敵、Insert 切換無限彈藥。小鍵盤 3 前往地圖標記，小鍵盤 7 切換自由移動。從「同伴管理」生成隊員後，可指定瞄準中的 NPC 為隊伍目標。已儲存的個人按鍵配置會影響實際鍵位。
+
+## 從原始碼建置
+
+在 64 位元 Windows 安裝 Rust 和 Visual Studio C++ Build Tools（MSVC x64 與 Windows SDK）。儲存庫的 `rust-toolchain.toml` 指定 Rust 1.98.1。在儲存庫根目錄執行以下命令。
+
+```powershell
+cargo test --locked --workspace
+cargo build --locked --release --target x86_64-pc-windows-msvc -p ghst-trainer
+```
+
+建置輸出為 `target/x86_64-pc-windows-msvc/release/ghst_trainer.dll`。使用相容且支援此模組的單機載入器時，將 DLL 命名為 `ghst-trainer.dll`，依載入器的說明放入模組目錄。需要 06 鍵位時，把 `ghst-trainer-06.example.ini` 複製到 DLL 旁，命名為 `ghst-trainer.ini`。另一份 `ghst-trainer.example.ini` 是上游預設值，也是設定解析測試的輸入。
+
+這份倉庫的範圍是單機修改器。遊戲、載入器、其滑鼠與控制補丁，以及私人啟動配置須由使用者另備。遊戲內的滑鼠交接和角色操控也取決於載入器。工作區測試涵蓋選單、設定和動作邏輯，實際遊戲相容性須另外驗證。測試裡的預覽圖輸出預設略過，需要時可執行 `cargo test --locked -p leonida-menu writes_an_afterimage_preview -- --ignored`。
+
+## 授權與來源
+
+本衍生版依 GNU GPL 第 3 版或更新版本提供。06 的修改及日期記在變更紀錄，沿用的程式碼與資料保留各自的來源和授權。特別致謝 **worldsmith by worldsmithh** 對上游錢包與角色功能的貢獻。[變更紀錄](CHANGELOG.md) · [授權全文](LICENSE) · [署名與資料來源](NOTICE.md) · [第三方授權](THIRD_PARTY.md)

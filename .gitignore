@@ -1,0 +1,20 @@
+# Keep only distribution source and reviewed project documentation.
+*
+!/.gitignore
+!/.gitattributes
+!/Cargo.toml
+!/Cargo.lock
+!/rust-toolchain.toml
+!/LICENSE
+!/README.md
+!/CHANGELOG.md
+!/NOTICE.md
+!/THIRD_PARTY.md
+!/ghst-trainer.example.ini
+!/ghst-trainer-06.example.ini
+!/crates/
+!/crates/**/
+!/crates/*/Cargo.toml
+!/crates/*/src/**/*.rs
+!/design/
+!/design/.gitignore
