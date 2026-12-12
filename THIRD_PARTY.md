@@ -1,4 +1,6 @@
-# Third-party material in GHST Trainer v0.4.0
+# Third-party material in GHST Trainer 06
+
+## Notices carried forward from upstream v0.4.0 and later
 
 GHST Trainer is GPL-3.0-or-later. What it takes from other projects, and under which license, is below; the older
 credits (Mandy, VIper, kylepelham/El1xr, KillianG/gta6-mod-sdk, the scripthook-vi NativeDB) are in

@@ -12,7 +12,6 @@
 
 ### Rust 原始碼相對上游的差異
 
-
 - 新增 `ghst-trainer` (2) — `game_actions/squad.rs`、`game_actions/travel.rs`。
 - 新增 `leonida-menu` (4) — `desk.rs`、`live.rs`、`panel.rs`、`spawn_zh.rs`。
 - 修改 `ghst-trainer` (10) — `game_actions.rs`、`game_actions/character_swap.rs`、`game_actions/ground.rs`、`game_actions/more.rs`、`game_actions/nat.rs`、`game_actions/tpveh.rs`、`game_actions/viper.rs`、`game_actions/viper_port.rs`、`overlay.rs`、`place.rs`。
@@ -317,4 +316,4 @@ No other feature, offset or the menu's look changed.
 
 ## v0.4.0
 
-See the [v0.4.0 release notes](https://github.com/yrndeen/ghst-trainer/releases/tag/v0.4.0).
+See the [upstream v0.4.0 release notes](https://github.com/ghstace/ghst-trainer/releases/tag/v0.4.0).

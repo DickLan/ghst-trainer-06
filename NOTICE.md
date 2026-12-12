@@ -6,7 +6,7 @@ The 06 contributors modified GHST Trainer v0.5.2 for the single-player menu, bil
 
 The Traditional Chinese display labels in `crates/leonida-menu/src/spawn_zh.rs` adapt the upstream catalog and ped-model tables with translated labels, retaining the original names and identifiers. The original database is credited to modpapi's ScriptHook VI NativeDB under CC BY 4.0. Data used for the added companion actions were checked against the ViceHook copy of that database. [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) · [ViceHook database revision](https://github.com/0x000NULL/vicehook/blob/f08ca1ff2276d46d0ee3e2e3700938a856425cbc/data/natives-1794606036.json) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-The companion work also used ACDevkit's Kerosene as a reference for story-mode behavior. Its MIT notice is reproduced in [THIRD_PARTY.md](THIRD_PARTY.md). [Kerosene reference revision](https://github.com/ACDevkit/Kerosene/tree/e185d444912bb926d7f6a9d07d6467403c50535e)
+The companion work also used ACDevkit's Kerosene as a reference for story-mode behavior. The relevant 06 implementation is in `crates/ghst-trainer/src/game_actions/squad.rs`. Its MIT notice is reproduced in [THIRD_PARTY.md](THIRD_PARTY.md). [Kerosene reference revision](https://github.com/ACDevkit/Kerosene/tree/e185d444912bb926d7f6a9d07d6467403c50535e)
 
 ## Notices carried forward from GHST Trainer v0.5.2
 
@@ -15,8 +15,7 @@ version (`GPL-3.0-or-later`); the full text is in [LICENSE](LICENSE). It comes w
 
 It is a port, not original work. Almost all of the menu and the game actions are copied from, or closely follow,
 the projects below. Each copied file keeps its original header and has a "Modified 2026-11-30 for
-leonida-trainer" or "for GHST Trainer" note saying what changed. Files without that note in `crates/leonida-menu/src` are unchanged
-copies.
+leonida-trainer" or "for GHST Trainer" note saying what changed. Those headers describe the port as distributed by upstream v0.5.2. The table records its relationship to Mandy at that revision. The 06 contributors subsequently modified all six menu files listed in the first row on 2026-12-11/12. See the dated [06 changes](CHANGELOG.md) for the complete file list.
 
 ## ProjectLeonida/mandy ("Leonida Continued"), GPL-3.0-or-later
 
@@ -26,9 +25,9 @@ and its game actions were written by **NotRexed** (Mandy commits `12cbaab99`, `c
 [Leonida](https://github.com/ProjectLeonida/Leonida); the earlier history belongs to NotRexed and the contributors
 listed there.
 
-| Here | From Mandy |
+| Path in GHST v0.5.2 | Provenance in Mandy and later 06 edits |
 |---|---|
-| `crates/leonida-menu/src/{model,input,paint,font,gdi,poll}.rs` | `d3d12/crates/leonida-menu/src/`, unchanged |
+| `crates/leonida-menu/src/{model,input,paint,font,gdi,poll}.rs` | `d3d12/crates/leonida-menu/src/`; copied unchanged into v0.5.2, all six subsequently modified in 06 |
 | `crates/leonida-menu/src/{lib,app,knobs,tree,actions}.rs` | `d3d12/crates/leonida-menu/src/`, modified |
 | `crates/leonida-sites/src/sites.rs` | `d3d12/crates/leonida-loader/src/game_actions.rs`, modified |
 | `crates/leonida-sites/src/natives.rs` | `d3d12/crates/leonida-loader/src/natives.rs`, modified |
@@ -112,7 +111,7 @@ GHST uses one method of worldsmith's: its "No wallet limit" (`core/src/wallet.rs
 lifts the $20,000 there to `0x7FFFFFFF`. GHST re-wrote it in its own code, reaching the definition through the cash
 item it already finds for Set cash.
 
-Also from v0.4.9, two more of worldsmith's methods, re-implemented in GHST's own code:
+Upstream v0.4.9 also credited two other worldsmith methods. The injector scripts mentioned below were distributed by upstream. The 06 source distribution includes the character-switch code.
 - **Injector for the Original CNF** (`tools/ghst-inject.cmd`, `tools/ghst-inject.ps1`), after worldsmith's
   `tools/cnf-larp-inject.cmd` / `.ps1`: wait for `larp.exe`, then load the DLL into it with `OpenProcess`,
   `VirtualAllocEx` + `WriteProcessMemory` of the UTF-16 path and `CreateRemoteThread` on `LoadLibraryW`.
@@ -141,7 +140,7 @@ flag 0 clears nothing, are from [fraustiz/fro-trainer](https://github.com/fraust
 `world.cleararea`. No code is copied.
 
 
-The same table as [THIRD_PARTY.md](THIRD_PARTY.md) (kept here too, since the release zip carries NOTICE.md):
+The upstream release archive carried this copy of the table in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 | Project | License | What GHST uses | Where |
 |---|---|---|---|
@@ -183,3 +182,5 @@ catalog model (`category_en`, all 24 classes), used as facts to group the Vehicl
 
 No GTA Wiki or game picture is in the repository or the release: the preview box reads pictures the player adds in
 `ghst-previews` beside the DLL (ignored by git).
+
+The 06 distribution contains the preview renderer source. Preview artwork and external image packs are separate from this source distribution.

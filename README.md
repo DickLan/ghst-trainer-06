@@ -6,7 +6,7 @@
 
 F4 或 F5 開關選單，可在設定裡保留其中一個。直式清單與雙欄滑鼠介面共用項目和快捷鍵。在支援搜尋的清單中，按主鍵盤 `/` 輸入英文名稱。載具與武器清單可同時顯示繁中和原名。
 
-採用下方的 06 設定範例時，可用 F11 切換永不通緝、F12 切換無敵、Insert 切換無限彈藥。小鍵盤 3 前往地圖標記，小鍵盤 7 切換自由移動。從「同伴管理」生成隊員後，可指定瞄準中的 NPC 為隊伍目標。已儲存的個人按鍵配置會影響實際鍵位。
+採用下方的 06 設定範例時，可用 F11 切換永不通緝、F12 切換無敵、Insert 切換無限彈藥。小鍵盤 3 前往地圖標記，小鍵盤 7 切換自由移動。從「同伴管理」生成隊員後，預設可用小鍵盤 1 指定瞄準中的 NPC 為隊伍目標。已儲存的個人按鍵配置會影響實際鍵位。
 
 ## 從原始碼建置
 
@@ -17,7 +17,7 @@ cargo test --locked --workspace
 cargo build --locked --release --target x86_64-pc-windows-msvc -p ghst-trainer
 ```
 
-建置輸出為 `target/x86_64-pc-windows-msvc/release/ghst_trainer.dll`。使用相容且支援此模組的單機載入器時，將 DLL 命名為 `ghst-trainer.dll`，依載入器的說明放入模組目錄。需要 06 鍵位時，把 `ghst-trainer-06.example.ini` 複製到 DLL 旁，命名為 `ghst-trainer.ini`。另一份 `ghst-trainer.example.ini` 是上游預設值，也是設定解析測試的輸入。
+建置輸出為 `target/x86_64-pc-windows-msvc/release/ghst_trainer.dll`。使用相容且支援此模組的單機載入器時，將 DLL 命名為 `ghst-trainer.dll`，依載入器的說明放入模組目錄。需要 06 鍵位時，把 `ghst-trainer-06.example.ini` 複製到 DLL 旁，命名為 `ghst-trainer.ini`。另一份 `ghst-trainer.example.ini` 是上游預設值，也是設定解析測試的輸入。上游預設將 F5 綁給生成載具，與 06 選單開關共用按鍵。06 範例已關閉該載具鍵位。從選單儲存按鍵或配置時，修改器會在設定檔旁寫入 `ghst-hotkeys.ini` 或 `ghst-profile.ini`。
 
 這份倉庫的範圍是單機修改器。遊戲、載入器、其滑鼠與控制補丁，以及私人啟動配置須由使用者另備。遊戲內的滑鼠交接和角色操控也取決於載入器。工作區測試涵蓋選單、設定和動作邏輯，實際遊戲相容性須另外驗證。測試裡的預覽圖輸出預設略過，需要時可執行 `cargo test --locked -p leonida-menu writes_an_afterimage_preview -- --ignored`。
 
