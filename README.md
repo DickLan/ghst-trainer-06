@@ -2,6 +2,12 @@
 
 06 是以 GHST Trainer v0.5.2 為基礎的 GTA VI 故事模式修改版。這份 Rust 原始碼包含修改器 DLL、繁體中文選單、鍵盤與滑鼠介面，以及用於 Xbox 版 1.0.2.1 的遊戲介面定義。Cargo 套件沿用上游版號 0.5.2，「06」是此衍生版的名稱。[上游基準](https://github.com/ghstace/ghst-trainer/tree/ce82c570c271ebfc2f510076862f09209f145394)
 
+## 下載與安裝
+
+[下載 06 R1 Windows x64 免編譯版（ZIP）](https://github.com/DickLan/ghst-trainer-06/releases/download/trainer06-r1/ghst-trainer-06-r1-windows-x64.zip) · [版本說明與 SHA-256](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r1)
+
+解壓縮並正常結束遊戲後，把 `ghst-trainer.dll` 放到相容單機載入器的模組目錄。首次安裝可把 `ghst-trainer-06.example.ini` 複製到 DLL 旁，命名為 `ghst-trainer.ini`。若已有個人設定，請先備份再比對。進入故事模式後，按 **F4 或 F5** 開啟選單。
+
 ## 06 的操作
 
 F4 或 F5 開關選單，可在設定裡保留其中一個。直式清單與雙欄滑鼠介面共用項目和快捷鍵。在支援搜尋的清單中，按主鍵盤 `/` 輸入英文名稱。載具與武器清單可同時顯示繁中和原名。
