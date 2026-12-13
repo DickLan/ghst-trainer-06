@@ -1573,13 +1573,13 @@ impl Game {
                 return Ok(());
             }
             let p = self.coords_of(e)?;
-            let yaw = if fwd != 0. || side != 0. {
+            let yaw_rad = if fwd != 0. || side != 0. {
                 out_v3(&self.call(N::GET_GAMEPLAY_CAM_ROT, &[2])?)[2]
             } else {
                 0.
             };
             let dt = out_f(&self.call(N::GET_FRAME_TIME, &[])?);
-            if let Some(to) = super::travel::step(p, yaw, dt, fwd, side, up, key_down(0x10)) {
+            if let Some(to) = super::travel::step(p, yaw_rad, dt, fwd, side, up, key_down(0x10)) {
                 let pos = v3(to);
                 // NativeDB 1794606036 documents this deferred, no-offset call with (0, 1, 1, -1).
                 self.call(
@@ -1620,7 +1620,6 @@ impl Game {
             if self.call(N::IS_ENTITY_A_PED, &[t[0], t[1]])?[0] & 0xFF != 0 {
                 self.call(N::SET_ENTITY_HEALTH, &[t[0], t[1], 0, me[0], me[1], 0, 0])?;
             }
-
         }
         Ok(())
     }
@@ -1902,10 +1901,16 @@ mod tests {
     #[test]
     fn explosive_ammo_uses_the_player_toggle_independently_of_aimed_kills() {
         let gate = natives(M::Explosive);
-        assert_eq!(gate.iter().map(|n| n.hash).collect::<Vec<_>>(),
-                   [N::GET_PLAYER_INDEX.hash, 0xFC2F_B742_A0E6_A6F3]);
+        assert_eq!(
+            gate.iter().map(|n| n.hash).collect::<Vec<_>>(),
+            [N::GET_PLAYER_INDEX.hash, 0xFC2F_B742_A0E6_A6F3]
+        );
         assert_eq!(gate[1].slots, 2);
-        assert!(natives(M::OneShot).iter().any(|n| n.hash == N::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT.hash));
+        assert!(
+            natives(M::OneShot)
+                .iter()
+                .any(|n| n.hash == N::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT.hash)
+        );
     }
 
     #[test]

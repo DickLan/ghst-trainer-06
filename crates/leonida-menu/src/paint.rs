@@ -2339,6 +2339,7 @@ mod tests {
 
     fn view() -> View {
         View {
+            sorting: false,
             caption: "Player".into(),
             crumb: None,
             counter: "2 / 16".into(),

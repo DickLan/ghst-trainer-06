@@ -18,3 +18,5 @@
 !/crates/*/src/**/*.rs
 !/design/
 !/design/.gitignore
+!/docs/
+!/docs/menu-06.png

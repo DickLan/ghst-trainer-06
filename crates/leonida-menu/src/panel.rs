@@ -1,6 +1,7 @@
 //! List and Click layouts share the same rows, cursor and action dispatch.
 use super::{Atlas, Canvas, Colour, Fonts, Layers, trunc};
 use crate::desk::NAV;
+use crate::live::{NAVIGATION_HELP, SORT_HELP};
 use crate::model::{Right, View};
 const TEXT: Colour = [240, 246, 255, 255];
 const SUB: Colour = [163, 189, 218, 255];
@@ -170,7 +171,7 @@ impl Draw<'_> {
             start += 34;
         }
         let value = match &row.right {
-            Right::Submenu => ">>".into(),
+            Right::Submenu => row.chip.as_ref().map_or_else(|| ">>".into(), |n| format!("{n}  >>")),
             Right::Slider { text, .. } | Right::Value(text) => text.clone(),
             Right::Segment { opts, index } => opts.get(*index).copied().unwrap_or("").to_owned(),
             _ => row.chip.clone().unwrap_or_default(),
@@ -186,7 +187,7 @@ impl Draw<'_> {
             _ => &value,
         }
         .to_owned();
-        let adjust = matches!(
+        let adjust = !v.sorting && matches!(
             row.right,
             Right::Slider { .. } | Right::Value(_) | Right::Segment { .. }
         );
@@ -260,6 +261,46 @@ impl Draw<'_> {
     }
 }
 
+// The font has a minimum size even when the panel shrinks to fit a short window.
+fn footer_text<'a>(text: &'a str, font: &Atlas, width: i32) -> &'a str {
+    let (full, compact, brief) = match text {
+        "" | NAVIGATION_HELP => (
+            NAVIGATION_HELP,
+            "上下選擇  左右分類  Enter 確認  退格返回  Home 排序",
+            "Enter 確認  退格返回  Home 排序",
+        ),
+        SORT_HELP => (
+            SORT_HELP,
+            "− 上移  + 下移  5/6 進入  4 返回  Home 完成",
+            "− 上移  + 下移  Home 完成",
+        ),
+        _ => return text,
+    };
+    [full, compact]
+        .into_iter()
+        .find(|line| font.measure(line) <= width)
+        .unwrap_or(brief)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn home_hint_fits_the_list_footer() {
+    let source = crate::app::system_fonts();
+    for scale in [0.45, 0.6, 1.0, 1.45] {
+        let fonts = Fonts::new(&*source, scale);
+        let width = (508.0 * scale).round() as i32;
+        for (help, ending) in [
+            ("", "Home 排序"),
+            (NAVIGATION_HELP, "Home 排序"),
+            (SORT_HELP, "Home 完成"),
+        ] {
+            let line = footer_text(help, &fonts.bold, width);
+            assert!(line.ends_with(ending));
+            assert!(fonts.bold.measure(line) <= width, "{scale}: {line}");
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn render(v: &View, f: &Fonts, click: bool) -> Layers {
     render_at(v, f, click, 0).0
@@ -286,7 +327,9 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
         s,
     };
     d.box_at(0, 0, w, h, 12, DARK);
-    let caption = if let Some(q) = &v.search {
+    let caption = if v.sorting {
+        format!("排序中  ·  {}", v.caption)
+    } else if let Some(q) = &v.search {
         if q.editing {
             format!("搜尋  ›  {}▏", q.query)
         } else if q.query.is_empty() {
@@ -299,7 +342,7 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
     };
     if click {
         d.box_at(0, 0, w, 5, 0, BLUE);
-        d.word(&f.bold, "GHST    /    06", 23, 34, 140, TEXT, 0);
+        d.word(&f.bold, if v.sorting { "Home 完成" } else { "Home 排序" }, 23, 34, 150, ACCENT, 0);
         d.word(&f.body, &caption, 188, 34, 442, TEXT, 0);
         for (x, b, t) in [(642, 108, "快捷鍵"), (755, 94, "返回"), (855, 78, "關閉")] {
             d.box_at(x, 14, b, 40, 5, CARD);
@@ -319,7 +362,8 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
                     | (1 | 6 | 7 | 8 | 19, 6)
                     | (11 | 20, 7)
             );
-            let active = active || (v.page == 3 && i == if v.tab == 1 { 6 } else { 0 });
+            let active = active || (v.page == 3 && i == if v.tab == 1 { 6 } else { 0 })
+                || (v.page >= 23 && i == if v.tab == 1 { 6 } else { 1 });
             if active {
                 d.box_at(12, y + 1, 154, 44, 6, BLUE);
             }
@@ -346,14 +390,15 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
             };
             d.word(&f.bold, title, x + 12, 89, 330, SUB, 0);
             if col == 1 && rows <= 6 {
-                for (j, t) in [
+                let guidance = if v.sorting {
+                    ["8 / 2 選擇項目", "− 上移    + 下移", "每次移動自動儲存", "Home 結束排序"]
+                } else { [
                     "點擊項目執行或切換",
                     "點兩側箭頭或按小鍵盤 − / + 調整",
                     "在快捷鍵頁點擊功能後按新鍵",
                     "修改會自動儲存",
-                ]
-                .iter()
-                .enumerate()
+                ] };
+                for (j, t) in guidance.iter().enumerate()
                 {
                     d.word(&f.help, t, x + 12, 145 + j as i32 * 48, 340, SUB, 0);
                 }
@@ -397,7 +442,7 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
             ACCENT,
             1,
         );
-        d.word(&f.bold, "06", w - 33, 49, 58, SUB, 2);
+        d.word(&f.help, if v.sorting { "Home 完成" } else { "Home 排序" }, w - 18, 49, 129, ACCENT, 2);
         for (i, t) in ["本機", "生成器"].iter().enumerate() {
             d.box_at(
                 i as i32 * 270,
@@ -416,11 +461,7 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
         d.word(&f.bold, &caption, 16, h - 62, 343, ACCENT, 0);
         d.word(&f.bold, &v.counter, w - 16, h - 62, 150, SUB, 2);
     }
-    let foot = if v.footer.is_empty() {
-        "上下選擇    左右切分類    Enter 確認    退格返回"
-    } else {
-        &v.footer
-    };
+    let foot = footer_text(&v.footer, &f.bold, px(w - 32) as i32);
     d.word(
         &f.bold,
         foot,

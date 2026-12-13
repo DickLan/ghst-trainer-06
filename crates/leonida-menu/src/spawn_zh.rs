@@ -1,11 +1,16 @@
 //! 06 display names only. Catalog model IDs and original English labels remain unchanged.
 //! Names derived from the local GHST catalog and ped tables. Preserve opaque scene codes.
 use crate::model::Item;
+pub fn group_title(id: &str) -> Option<&'static str> {
+    name(id)?.split_once('(').map(|(zh, _)| zh)
+}
+
 pub fn on_page(page: &str) -> bool {
     matches!(
         page,
         "生成器" | "汽車" | "摩托車" | "船隻" | "飛行器" | "角色" | "武器"
-    )
+    ) || group_title("hdr.cars.yours") == Some(page)
+        || crate::classes::Group::ALL.iter().any(|g| group_title(g.id()) == Some(page))
 }
 pub fn name(id: &str) -> Option<&'static str> {
     Some(match id {

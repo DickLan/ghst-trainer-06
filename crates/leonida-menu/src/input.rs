@@ -9,10 +9,12 @@ use crate::theme::Theme;
 
 /// Virtual keys.
 pub const VK_BACK: u8 = 0x08;
+pub const VK_CLEAR: u8 = 0x0C;
 pub const VK_RETURN: u8 = 0x0D;
 pub const VK_LEFT: u8 = 0x25;
 pub const VK_UP: u8 = 0x26;
 pub const VK_RIGHT: u8 = 0x27;
+pub const VK_HOME: u8 = 0x24;
 pub const VK_DOWN: u8 = 0x28;
 pub const VK_NUMPAD0: u8 = 0x60;
 pub const VK_NUMPAD2: u8 = 0x62;
@@ -36,8 +38,9 @@ pub const VK_SLASH: u8 = 0xBF;
 /// The keys the menu reads, and what each asks: F4 (including the local F5 alias) opens and closes; the
 /// Up/Down or 8/2 move. Left/Right switch tabs. Num4 backs out, Num6 selects, PgUp/PgDn page. Enter or 5 selects;
 /// Backspace or 0 goes back.
-pub const KEYS: [(u8, Input); 20] = [
+pub const KEYS: [(u8, Input); 22] = [
     (VK_F4, Input::Toggle),
+    (VK_HOME, Input::Sort),
     (VK_UP, Input::Up),
     (VK_NUMPAD8, Input::Up),
     (VK_DOWN, Input::Down),
@@ -48,6 +51,7 @@ pub const KEYS: [(u8, Input); 20] = [
     (VK_NUMPAD6, Input::Select),
     (VK_RETURN, Input::Select),
     (VK_NUMPAD5, Input::Select),
+    (VK_CLEAR, Input::Select), // Num5 in navigation mode
     (VK_BACK, Input::Back),
     (VK_NUMPAD0, Input::Back),
     (VK_TAB, Input::TabNext),
@@ -104,6 +108,7 @@ impl Held {
             Input::PageDown => 12,
             Input::Search => 13,
             Input::Escape => 14,
+            Input::Sort => 15,
         }
     }
 
@@ -169,8 +174,9 @@ impl Held {
     }
 }
 
-const ALL: [Input; 14] = [
+const ALL: [Input; 15] = [
     Input::Toggle,
+    Input::Sort,
     Input::Up,
     Input::Down,
     Input::Left,
@@ -202,6 +208,15 @@ pub struct Keys {
 }
 
 impl Keys {
+    // Never carry a held ordering key into a slider after Home or close.
+    pub fn stop_adjust_repeat(&mut self) {
+        for (i, action) in ALL.iter().enumerate() {
+            if matches!(action, Input::Left | Input::Right) {
+                self.since[i] = None;
+            }
+        }
+    }
+
     /// What `held` (sampled at `now`) asks for since the last sample.
     pub fn step(&mut self, held: Held, now: Instant) -> Vec<Input> {
         let mut out = Vec::new();
@@ -335,7 +350,7 @@ mod tests {
         let mut gate = Withheld::default();
         let mask = gate.update(true, |_| false);
         for vk in *b"WASD" { assert!(!withheld(mask, vk)); }
-        for vk in [VK_PRIOR, VK_NEXT, VK_NUMPAD4, VK_NUMPAD6, VK_SLASH, 0x6B, 0x6D] {
+        for vk in [VK_PRIOR, VK_NEXT, VK_NUMPAD4, VK_NUMPAD5, VK_CLEAR, VK_NUMPAD6, VK_SLASH, 0x6B, 0x6D] {
             assert!(withheld(mask, vk));
         }
         assert!(Held::of_keys([VK_SLASH]).has(Input::Search));

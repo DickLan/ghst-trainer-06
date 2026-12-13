@@ -1,6 +1,6 @@
 # Notices and attribution
 
-## GHST Trainer 06 modifications, 2026-12-12
+## GHST Trainer 06 modifications, 2026-12-11 to 2026-12-13
 
 The 06 contributors modified GHST Trainer v0.5.2 for the single-player menu, bilingual catalog, keyboard and pointer controls, vehicle travel and companion management. The modified work is distributed under GPL-3.0-or-later. The file list and dates in [CHANGELOG.md](CHANGELOG.md) identify downstream changes to the upstream files described below. [GHST Trainer source at the base revision](https://github.com/ghstace/ghst-trainer/tree/ce82c570c271ebfc2f510076862f09209f145394)
 
@@ -180,7 +180,6 @@ From v0.5.1, gta6master's `analysis/ps5-vehicle-catalog.csv` (MIT, above) also g
 catalog model (`category_en`, all 24 classes), used as facts to group the Vehicles and Motorbikes tabs
 (`crates/leonida-menu/src/classes.rs`, `GAME_CLASS`).
 
-No GTA Wiki or game picture is in the repository or the release: the preview box reads pictures the player adds in
-`ghst-previews` beside the DLL (ignored by git).
-
-The 06 distribution contains the preview renderer source. Preview artwork and external image packs are separate from this source distribution.
+The preview box reads pictures the player adds in `ghst-previews` beside the DLL. The 06 distribution includes
+the preview renderer source. It does not bundle a GTA Wiki image pack or in-game catalog artwork.
+The README uses a contributor-provided screenshot of the 06 menu (`docs/menu-06.png`) for illustration.

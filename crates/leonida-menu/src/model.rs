@@ -195,6 +195,7 @@ pub enum Input {
     PageUp,
     PageDown,
     Search,
+    Sort,
     Escape,
 }
 
@@ -285,6 +286,7 @@ pub enum HintMode {
 /// Everything there is to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
+    pub sorting: bool,
     /// The caption on the left of the section bar (the page title, not upper-cased).
     pub caption: String,
     /// The parent page's title when this is a sub page.
@@ -368,6 +370,9 @@ pub struct Menu {
     message: Option<(String, FooterKind, std::time::Instant)>,
     /// The filter typed on a searchable page (cleared when leaving the page).
     filter: String,
+    /// Keep an active category search while browsing the matching model list.
+    vehicle_filter: Option<String>,
+    sorting: bool,
     editing: bool,
 }
 
@@ -403,6 +408,8 @@ impl Menu {
             visible: visible.max(1),
             message: None,
             filter: String::new(),
+            vehicle_filter: None,
+            sorting: false,
             editing: false,
         };
         m.land_on_selectable();
@@ -449,6 +456,7 @@ impl Menu {
     /// they were, kept inside their page.
     pub fn replace_pages(&mut self, pages: Vec<Page>, volatile: usize) {
         assert!(!pages.is_empty(), "a menu has a first page");
+        self.vehicle_filter = None;
         self.pages = pages;
         while self.stack.len() > 1
             && self
@@ -553,6 +561,44 @@ impl Menu {
         self.open && self.editing && self.page().searchable
     }
 
+    pub(crate) fn sorting(&self) -> bool {
+        self.open && self.sorting
+    }
+
+    pub(crate) fn move_row(&mut self, down: bool, persist: impl FnOnce(&Page) -> bool) -> bool {
+        if !self.sorting() || !self.filter.is_empty() {
+            return false;
+        }
+        let Cursor { page, selected, .. } = *self.cursor();
+        let dest = selected.checked_add_signed(if down { 1 } else { -1 });
+        let Some(dest) = dest.filter(|&i| self.page().items.get(i).is_some_and(|r| !r.header)) else {
+            self.show("已到本組邊界".into(), false);
+            return true;
+        };
+        if !self.page().items.get(selected).is_some_and(|r| !r.header) {
+            return false;
+        }
+        self.pages[page].items.swap(selected, dest);
+        if !persist(&self.pages[page]) {
+            self.pages[page].items.swap(selected, dest);
+            self.show("排序儲存失敗，已保留原順序".into(), true);
+            return true;
+        }
+        self.cursor_mut().selected = dest;
+        self.scroll_to_selection();
+        self.show("順序已儲存".into(), false);
+        true
+    }
+
+    fn unfilter_for_sort(&mut self) {
+        if self.filter.is_empty() { return; }
+        let id = self.selected().map(|i| i.id);
+        self.filter.clear();
+        let pos = self.page().items.iter().position(|i| Some(i.id) == id);
+        self.cursor_mut().selected = pos.unwrap_or(0);
+        self.land_on_selectable();
+    }
+
     /// Whether `item`'s label or id contains `query` (any case, spaces as `_`).
     pub fn matches(item: &Item, query: &str) -> bool {
         let q = query.trim().to_ascii_lowercase().replace(' ', "_");
@@ -574,9 +620,19 @@ impl Menu {
                 if i.header || i.hide_when_searching {
                     return false;
                 }
-                i.pinned || Menu::matches(i, &self.filter)
+                i.pinned || Menu::matches(i, &self.filter) || self.vehicle_match(i)
             })
             .collect()
+    }
+
+    // Search by model across the category index without mixing spawn actions
+    // into that index. The chosen group opens with the same model filter.
+    fn vehicle_match(&self, item: &Item) -> bool {
+        let Kind::Submenu(to) = item.kind else { return false };
+        crate::desk::vehicle_group(item.id)
+            && self.pages.get(to).is_some_and(|group| {
+                group.items.iter().any(|model| Menu::matches(model, &self.filter))
+            })
     }
 
     #[allow(dead_code)]
@@ -641,6 +697,7 @@ impl Menu {
         self.save_tab();
         self.editing = false;
         self.filter.clear();
+        self.vehicle_filter = None;
         let at = self.tab_at.get(tab).copied().unwrap_or(Cursor {
             page: tab,
             selected: 0,
@@ -794,12 +851,23 @@ impl Menu {
     pub fn handle(&mut self, input: Input, backend: &mut dyn Backend) -> bool {
         if input == Input::Toggle {
             self.editing = false;
+            self.sorting = false;
             self.open = !self.open;
             self.message = None;
             return true;
         }
         if !self.open {
             return false;
+        }
+        if self.sorting {
+            match input {
+                Input::Select if !matches!(self.selected().map(|i| &i.kind), Some(Kind::Submenu(_))) => {
+                    self.show("排序中，按 Home 結束後才能執行".into(), false);
+                    return true;
+                }
+                Input::Search | Input::Type(_) | Input::Left | Input::Right => return false,
+                _ => {}
+            }
         }
         if self.searching() {
             match input {
@@ -822,6 +890,13 @@ impl Menu {
         let count = self.listed().len();
         match input {
             Input::Toggle => unreachable!(),
+            Input::Sort => {
+                // Move relative to the complete page, even after a search.
+                self.unfilter_for_sort();
+                self.sorting = !self.sorting;
+                self.message = None;
+                true
+            }
             Input::Search => {
                 self.editing = self.page().searchable;
                 self.editing
@@ -913,7 +988,15 @@ impl Menu {
                             self.switch_tab(page);
                             self.clear_soft_message();
                         } else if page < self.pages.len() {
-                            self.filter.clear();
+                            if crate::desk::vehicle_group(item.id) && !self.filter.is_empty() {
+                                self.vehicle_filter = Some(self.filter.clone());
+                                // A class-name match opens the full class.
+                                if Menu::matches(&item, &self.filter) {
+                                    self.filter.clear();
+                                }
+                            } else {
+                                self.filter.clear();
+                            }
                             self.stack.push(Cursor {
                                 page,
                                 selected: 0,
@@ -953,9 +1036,17 @@ impl Menu {
                 self.filter.clear();
                 if self.stack.len() > 1 {
                     self.stack.pop();
+                    if let Some(query) = self.vehicle_filter.take() {
+                        self.filter = query;
+                        self.land_on_selectable();
+                        if self.sorting {
+                            self.unfilter_for_sort();
+                        }
+                    }
                     self.clear_soft_message();
                 } else {
                     self.open = false;
+                    self.sorting = false;
                     self.message = None;
                 }
                 true
@@ -1021,7 +1112,20 @@ impl Menu {
             .iter()
             .map(|item| {
                 let enabled = item.header || backend.available(item.id).is_ok();
-                let chip = chip_for(item, backend);
+                let chip = if let Kind::Submenu(to) = item.kind
+                    && crate::desk::vehicle_group(item.id)
+                {
+                    self.pages.get(to).map(|group| {
+                        let count = if query.is_empty() || Self::matches(item, query) {
+                            group.items.len()
+                        } else {
+                            group.items.iter().filter(|i| Self::matches(i, query)).count()
+                        };
+                        count.to_string()
+                    })
+                } else {
+                    chip_for(item, backend)
+                };
                 let display = crate::spawn_zh::label(page.title, item);
                 Row {
                     right: right(item, backend.value(item.id)),
@@ -1129,6 +1233,7 @@ impl Menu {
             .unwrap_or(0)
             .min(self.tabs.saturating_sub(1));
         View {
+            sorting: self.sorting(),
             caption: page.title.to_owned(),
             crumb,
             counter,

@@ -33,6 +33,7 @@ pub mod gdi;
 mod gdiplus;
 pub mod hotkeys;
 mod live;
+mod ordering;
 mod desk;
 mod spawn_zh;
 pub mod input;

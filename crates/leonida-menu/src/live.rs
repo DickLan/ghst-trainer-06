@@ -6,6 +6,10 @@ use crate::model::{Backend, Badge, FooterKind, Id, Item, Kind, Menu, Page, Right
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub(crate) const NAVIGATION_HELP: &str =
+    "上下選擇    左右切分類    Enter 確認    退格返回    Home 排序";
+pub(crate) const SORT_HELP: &str = "− 上移    + 下移    5 / 6 進入    4 返回    Home 完成";
+
 const CORE: [Id; 4] = [
     "world.waypoint",
     "player.never_wanted",
@@ -158,6 +162,11 @@ impl Layout {
         Some(out)
     }
     fn save(&self, path: &Path) -> std::io::Result<()> {
+        write_settings(path, &self.text())
+    }
+}
+
+pub(crate) fn write_settings(path: &Path, text: &str) -> std::io::Result<()> {
         use std::io::Write;
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         let mut f = std::fs::OpenOptions::new()
@@ -165,7 +174,7 @@ impl Layout {
             .create_new(true)
             .open(&tmp)?;
         let result = (|| {
-            f.write_all(self.text().as_bytes())?;
+            f.write_all(text.as_bytes())?;
             f.sync_all()?;
             drop(f);
             std::fs::rename(&tmp, path)
@@ -174,7 +183,6 @@ impl Layout {
             let _ = std::fs::remove_file(tmp);
         }
         result
-    }
 }
 
 fn allowed(c: Chord) -> bool {
@@ -235,6 +243,7 @@ pub(crate) struct Response {
 }
 pub(crate) struct Live {
     pub path: Option<PathBuf>,
+    pub order: crate::ordering::Order,
     base: Layout,
     pending: BTreeMap<Id, bool>,
     retry: Option<std::time::Instant>,
@@ -279,9 +288,15 @@ impl Live {
                 _ => {}
             }
         }
+        let order = path.as_deref().map(crate::ordering::Order::read).transpose()
+            .unwrap_or_else(|_| {
+                warning = Some("選單排序讀取失敗，已使用預設順序".into());
+                None
+            }).unwrap_or_default();
         layout.apply_ui();
         Self {
             path,
+            order,
             items,
             base,
             pending: layout.states.clone(),
@@ -323,6 +338,8 @@ impl Live {
             self.prev[0x0d] = true;
             self.prev[0x65] = true;
             self.prev[crate::input::VK_NUMPAD6 as usize] = true;
+            self.prev[crate::input::VK_CLEAR as usize] = true;
+            self.prev[crate::input::VK_RIGHT as usize] = true;
         }
     }
     // Map both physical keys to one edge before repeat handling. The stock
@@ -358,6 +375,24 @@ impl Live {
     }
     pub fn decorate(&self, v: &mut View, menu: &Menu) {
         let keys = v.caption == KEYS;
+        if let Some(first) = menu.page().items.first()
+            && let Some(search) = &v.search
+        {
+            let unit = if crate::desk::vehicle_group(first.id) {
+                Some("類")
+            } else if first.id.starts_with("model.") {
+                Some("款")
+            } else {
+                None
+            };
+            if let Some(unit) = unit {
+                v.counter = if search.query.is_empty() {
+                    format!("共 {} {unit}", search.total)
+                } else {
+                    format!("{} / {} {unit}", search.shown, search.total)
+                };
+            }
+        }
         if v.caption == "武器"
             && let Some(search) = &v.search
         {
@@ -386,6 +421,14 @@ impl Live {
                 }
             }
         }
+        if menu.sorting() {
+            if matches!(v.footer_kind, FooterKind::Help | FooterKind::Warn) {
+                v.footer = SORT_HELP.into();
+                v.footer_warns = false;
+                v.footer_kind = FooterKind::Help;
+            }
+            return;
+        }
         if self.capturing() {
             v.footer = "請按新快捷鍵    Del 清除    Esc 取消".into();
             v.footer_kind = FooterKind::Working;
@@ -406,7 +449,7 @@ impl Live {
         {
             v.footer = match i.id {
                 "world.waypoint" => "M 設導航點    乘車時連人帶車傳送",
-                NOCLIP => "人車穿牆    WASD 等高移動    空白升 / Ctrl 降    Shift 加速",
+                NOCLIP => "WASD 隨鏡頭平移    空白升 / Ctrl 降    Shift 加速",
                 "go.style" => "切換直式清單與雙欄介面，兩者共用設定",
                 "go.menu_mode" => "Enter 或小鍵盤 6 切換，立即儲存",
                 "world.companion" => "按 Enter 或小鍵盤 6 生成一名同伴，成功後顯示隊員編號",
@@ -416,8 +459,11 @@ impl Live {
                 _ if v.caption == "角色" && i.id.starts_with("ped.") => {
                     "Enter 切換角色    按 / 搜尋    PgUp / PgDn 翻頁"
                 }
+                _ if crate::desk::vehicle_group(i.id) => {
+                    "5 / 6 進入車種    4 返回    / 搜尋車名"
+                }
                 _ if crate::spawn_zh::on_page(&v.caption) && i.id.starts_with("model.") => {
-                    "Enter 生成載具    按 / 搜尋    PgUp / PgDn 翻頁"
+                    "5 / 6 生成載具    4 返回    / 搜尋    PgUp / PgDn 翻頁"
                 }
                 _ if v.caption == "武器" && i.id.starts_with("weapon.") => {
                     "按 / 搜尋    PgUp / PgDn 翻頁    退格返回"
@@ -430,9 +476,7 @@ impl Live {
                 _ if matches!(i.kind, Kind::Number { .. } | Kind::Choice(_)) => {
                     "小鍵盤 − / + 調值    左右鍵切分類"
                 }
-                _ if matches!(i.kind, Kind::Submenu(_)) => {
-                    "上下選擇    左右切分類    Enter 確認    退格返回"
-                }
+                _ if matches!(i.kind, Kind::Submenu(_)) => NAVIGATION_HELP,
                 _ => return,
             }
             .into();
@@ -626,6 +670,7 @@ impl Live {
             }
         } else if !first
             && open
+            && !menu.sorting()
             && menu.page().title == KEYS
             && now[DEL as usize]
             && !self.prev[DEL as usize]
@@ -643,6 +688,9 @@ impl Live {
             && !down(F5)
         {
             for (&id, &c) in &self.layout.keys {
+                if menu.sorting() && id != MENU {
+                    continue;
+                }
                 if now[c.vk as usize]
                     && !self.prev[c.vk as usize]
                     && c.held(&down)
@@ -933,6 +981,8 @@ mod atlas_tests {
             assert!(fire(vk).is_empty());
         }
         assert_eq!(fire(VK_NUMPAD4), [Input::Back]);
+        assert_eq!(fire(crate::input::VK_NUMPAD5), [Input::Select]);
+        assert_eq!(fire(crate::input::VK_CLEAR), [Input::Select]);
         assert_eq!(fire(VK_NUMPAD6), [Input::Select]);
         assert!(m.jump_to(20));
         m.handle(fire(crate::input::VK_NEXT)[0], &mut b);
@@ -1142,6 +1192,156 @@ mod atlas_tests {
     }
 
     #[test]
+    fn sort_every_page_reload_keep_groups_and_ignore_actions() {
+        let _one = crate::knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let file = tmp("save-order");
+        let open = || {
+            let raw = crate::tree::pages();
+            let live = Live::new(&raw, &base(), Some(file.clone()));
+            let pages = crate::desk::arrange(raw, &live);
+            (live, pages)
+        };
+        let (mut live, pages) = open();
+        let mut menu = Menu::new(pages.clone(), 12);
+        let mut backend = Fake::default();
+        menu.handle(Input::Toggle, &mut backend);
+        menu.handle(Input::Sort, &mut backend);
+        let mut edited = 0;
+        let mut expected = pages.clone();
+        for (index, page) in expected.iter_mut().enumerate() {
+            assert!(menu.jump_to(index));
+            let Some(pos) = page.items.windows(2).position(|w| !w[0].header && !w[1].header) else {continue};
+            for _ in 0..page.items.len() {
+                if menu.selected().unwrap().id == page.items[pos].id {break;}
+                menu.handle(Input::Down, &mut backend);
+            }
+            let keep = page.items[pos].id;
+            assert_eq!(menu.selected().unwrap().id, keep);
+            menu.move_row(true, |p| live.order.save_page(&file, p).is_ok());
+            assert_eq!(menu.selected().unwrap().id, keep);
+            page.items.swap(pos, pos+1);
+            assert_eq!(menu.page().items, page.items);
+            edited += 1;
+        }
+        assert!(edited > 25);
+        let (_, restored) = open();
+        for (original, loaded) in expected.iter().zip(&restored) {
+            assert_eq!(original.items.iter().map(|i|i.id).collect::<Vec<_>>(),
+                loaded.items.iter().map(|i|i.id).collect::<Vec<_>>(), "{}", original.title);
+        }
+        println!("ordering: {edited} pages changed, {} verified after reload", restored.len());
+        assert!(!file.exists());
+        assert!(!file.with_file_name("other-profile").join("ghst-order.ini").exists());
+        assert!(menu.jump_to(2));
+        let before = menu.page().items.clone();
+        menu.move_row(true, |_| false);
+        assert_eq!(menu.page().items, before);
+        assert!(menu.view(&backend).footer_warns);
+        menu.handle(Input::Select, &mut backend);
+        assert!(backend.calls.is_empty());
+        live.poll(true, &menu, |_|false);
+        let r = live.poll(true, &menu, |k| k == 0x7b);
+        assert!(r.actions.is_empty());
+        assert!(menu.jump_to(20));
+        let r = live.poll(true, &menu, |k| k == DEL);
+        assert!(r.notice.is_none() && !live.capturing());
+        assert!(menu.jump_to(5));
+        // Current vehicle header cannot be crossed.
+        menu.move_row(false, |_|panic!("crossed section boundary"));
+        menu.handle(Input::Toggle, &mut backend);
+        assert!(!menu.sorting());
+        menu.handle(Input::Toggle, &mut backend);
+        assert!(!menu.sorting());
+        std::fs::remove_file(file.with_file_name("ghst-order.ini")).unwrap();
+        cleanup(&file);
+    }
+
+    #[test]
+    fn vehicle_groups_keep_every_model_and_only_final_select_dispatches() {
+        let p = crate::tree::pages();
+        let live = Live::new(&p, &base(), None);
+        let layout = crate::desk::arrange(p, &live);
+        assert_eq!(layout[19].items[0].id, "hdr.cars.exotic");
+        assert_eq!(layout[19].items.len(), 13);
+        assert_eq!(layout[6].items.len(), 2);
+        assert_eq!(layout[1].items[0].kind, Kind::Submenu(19));
+        assert!(layout[5].items.iter().any(|row| row.kind == Kind::Submenu(19)));
+        let mut ids = std::collections::BTreeSet::new();
+        for index in [19, 6] {
+            for category in &layout[index].items {
+                let Kind::Submenu(at) = category.kind else { panic!("unlinked category") };
+                assert!(!category.header);
+                let child = &layout[at];
+                assert!(child.searchable && !child.items.is_empty() && !child.tab);
+                println!("vehicle group {} {}", child.title, child.items.len());
+                for model in &child.items {
+                    assert_eq!(model.kind, Kind::Action);
+                    let code = model.id.strip_prefix("model.").unwrap();
+                    assert_eq!(crate::classes::group_of(code).unwrap().id(), category.id);
+                    assert!(ids.insert(code));
+                }
+            }
+        }
+        for index in [7, 8] {
+            for model in &layout[index].items {
+                assert!(ids.insert(model.id.strip_prefix("model.").unwrap()));
+            }
+        }
+        assert_eq!(ids.len(), 325);
+        let mut m = Menu::new(layout, 12);
+        let mut b = Fake::default();
+        m.handle(Input::Toggle, &mut b);
+        m.handle(Input::TabNext, &mut b);
+        m.handle(Input::Select, &mut b);
+        let preview = |m: &Menu, b: &Fake, name: &str| {
+            if let Some(path) = std::env::var_os("GHST_CARS_PREVIEW") {
+                let fonts = crate::paint::Fonts::new(&*crate::app::system_fonts(), 1.);
+                let mut v = m.view(b);
+                live.decorate(&mut v, m);
+                for click in [false, true] {
+                    let layer = crate::paint::panel::render(&v, &fonts, click);
+                    crate::paint::write_png(
+                        &PathBuf::from(&path).join(format!("cars-{name}-{click}.png")),
+                        layer.width, layer.height, &layer.over([8, 14, 22, 255])
+                    ).unwrap();
+                }
+            }
+        };
+        preview(&m, &b, "groups");
+        m.handle(Input::Sort, &mut b);
+        preview(&m, &b, "sorting");
+        m.handle(Input::Sort, &mut b);
+        m.handle(Input::Select, &mut b);
+        assert!(b.calls.is_empty());
+        assert_eq!(m.page().title, "超級跑車");
+        preview(&m, &b, "exotic");
+        let first = m.selected().unwrap().id;
+        m.handle(Input::Select, &mut b);
+        assert_eq!(b.calls, [(first, Value::None)]);
+        m.handle(Input::Back, &mut b);
+        m.handle(Input::Up, &mut b);
+        let last = m.selected().unwrap().id;
+        let scroll = m.view(&b).scroll;
+        assert!(scroll > 0);
+        m.handle(Input::Select, &mut b);
+        m.handle(Input::Back, &mut b);
+        assert_eq!(m.selected().unwrap().id, last);
+        assert_eq!(m.view(&b).scroll, scroll);
+        m.handle(Input::Search, &mut b);
+        for c in "gauntlet custom".chars() {
+            m.handle(Input::Type(c), &mut b);
+        }
+        m.handle(Input::Select, &mut b);
+        let group = m.selected().unwrap().id;
+        m.handle(Input::Select, &mut b);
+        assert!(m.selected().unwrap().label.to_ascii_lowercase().contains("gauntlet custom"));
+        m.handle(Input::Back, &mut b);
+        assert_eq!(m.view(&b).search.unwrap().query, "gauntlet custom");
+        assert_eq!(m.selected().unwrap().id, group);
+        assert_eq!(b.calls.len(), 1);
+    }
+
+    #[test]
     fn num7_bilingual_all_models_marquee_both_layouts() {
         use crate::paint::panel::{marquee_offset, render_at};
         let _one = crate::knobs::TEST_LOCK
@@ -1153,7 +1353,14 @@ mod atlas_tests {
         let (mut cars, mut actors, mut all) = (0, 0, 0);
         let fonts = crate::paint::Fonts::new(&*crate::app::system_fonts(), 1.);
         let mut missing = std::collections::BTreeSet::new();
-        for idx in [1, 3, 6, 7, 8, 19] {
+        let mut indices = vec![1, 3, 6, 7, 8, 19];
+        for index in [6, 19] {
+            for item in &layout[index].items {
+                let Kind::Submenu(to) = item.kind else { panic!("missing vehicle group") };
+                indices.push(to);
+            }
+        }
+        for idx in indices {
             let page = &layout[idx];
             assert!(crate::spawn_zh::on_page(page.title), "{}", page.title);
             for i in &page.items {
@@ -1215,6 +1422,12 @@ mod atlas_tests {
             m.handle(Input::Search, &mut backend);
             for c in query.chars() {
                 m.handle(Input::Type(c), &mut backend);
+            }
+            if page == 19 {
+                m.handle(Input::Select, &mut backend); // finish typing
+                assert!(crate::desk::vehicle_group(m.selected().unwrap().id));
+                m.handle(Input::Select, &mut backend); // enter the matching group
+                assert!(backend.calls.is_empty());
             }
             let mut v = m.view(&backend);
             l.decorate(&mut v, &m);
@@ -1303,6 +1516,7 @@ mod atlas_tests {
         );
         for (to, click, name) in [
             (0, false, "list"),
+            (1, false, "generator"),
             (11, false, "settings"),
             (20, false, "keys"),
             (2, true, "click"),
@@ -1311,6 +1525,9 @@ mod atlas_tests {
             m.jump_to(to);
             let mut v = m.view(&b);
             l.decorate(&mut v, &m);
+            if to == 0 || to == 1 {
+                assert!(v.footer.ends_with("Home 排序"));
+            }
             if to == 11 {
                 let app = crate::app::App::new(Box::new(crate::font::Dots));
                 v = m.view(&app.backend);

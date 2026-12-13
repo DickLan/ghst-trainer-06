@@ -259,10 +259,10 @@ impl Game {
     }
 }
 
-/// Horizontal controls use the camera heading. Only explicit vertical input changes Z.
+/// GET_GAMEPLAY_CAM_ROT(2) returns radians on build 1.0.2.1. Only explicit vertical input changes Z.
 pub(super) fn step(
     p: [f32; 3],
-    yaw: f32,
+    yaw_rad: f32,
     dt: f32,
     forward: f32,
     side: f32,
@@ -275,7 +275,7 @@ pub(super) fn step(
     let speed = dt.min(0.2) * if fast { 60.0 } else { 15.0 };
     let mut to = p;
     if forward != 0. || side != 0. {
-        let (sin, cos) = yaw.to_radians().sin_cos();
+        let (sin, cos) = yaw_rad.sin_cos();
         let stride = speed / forward.hypot(side).max(1.);
         to[0] += (-sin * forward + cos * side) * stride;
         to[1] += (cos * forward + sin * side) * stride;
@@ -440,8 +440,39 @@ mod tests {
         .unwrap();
     }
     #[test]
+    fn noclip_tracks_live_camera_turns_for_all_four_keys() {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        // Model successive samples from GET_GAMEPLAY_CAM_ROT(2), including the yaw wrap.
+        let mut p = [0., 0., 15.];
+        for (yaw, front, right) in [
+            (0., [0., 1.], [1., 0.]),
+            (FRAC_PI_2, [-1., 0.], [0., 1.]),
+            (PI, [0., -1.], [-1., 0.]),
+            (-PI, [0., -1.], [-1., 0.]),
+            (-FRAC_PI_2, [1., 0.], [0., -1.]),
+        ] {
+            for (fwd, side, axis, sign) in [
+                (1., 0., front, 1.),
+                (-1., 0., front, -1.),
+                (0., 1., right, 1.),
+                (0., -1., right, -1.),
+            ] {
+                let to = step(p, yaw, 1. / 15., fwd, side, 0., false).unwrap();
+                for i in 0..2 {
+                    assert!(
+                        (to[i] - p[i] - axis[i] * sign).abs() < 1e-5,
+                        "yaw={yaw}, forward={fwd}, side={side}: {p:?} -> {to:?}"
+                    );
+                }
+                assert_eq!(to[2], p[2]);
+            }
+            p = step(p, yaw, 1. / 15., 1., 0., 0., false).unwrap();
+        }
+    }
+
+    #[test]
     fn noclip_horizontal_motion_holds_altitude_at_every_heading() {
-        for yaw in [-180., -90., -30., 0., 45., 90., 180.] {
+        for yaw in [-180_f32, -90., -30., 0., 45., 90., 180.].map(f32::to_radians) {
             for (forward, side) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.), (1., 1.)] {
                 let mut p = [0., 0., 30.];
                 for _ in 0..120 {

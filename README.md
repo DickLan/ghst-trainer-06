@@ -4,13 +4,24 @@
 
 ## 下載與安裝
 
-[下載 06 R1 Windows x64 免編譯版（ZIP）](https://github.com/DickLan/ghst-trainer-06/releases/download/trainer06-r1/ghst-trainer-06-r1-windows-x64.zip) · [版本說明與 SHA-256](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r1)
+[下載 06 R2 Windows x64 免編譯版（ZIP）](https://github.com/DickLan/ghst-trainer-06/releases/download/trainer06-r2/ghst-trainer-06-r2-windows-x64.zip) · [版本說明與 SHA-256](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r2)
 
 解壓縮並正常結束遊戲後，把 `ghst-trainer.dll` 放到相容單機載入器的模組目錄。首次安裝可把 `ghst-trainer-06.example.ini` 複製到 DLL 旁，命名為 `ghst-trainer.ini`。若已有個人設定，請先備份再比對。進入故事模式後，按 **F4 或 F5** 開啟選單。
+
+從 R1 升級時，只需在遊戲關閉後替換 DLL，保留原本的設定檔。
+
+## 選單範例
+
+<img src="docs/menu-06.png" width="440" alt="GHST 06 繁體中文直式選單，本機分頁列出自身、武器、載具、傳送、顯示、世界、其他和設定，右上角顯示 Home 排序">
+
+這張截圖拍於底部提示更新前。R2 在「退格返回」右邊也會顯示 **Home 排序**。
 
 ## 06 的操作
 
 F4 或 F5 開關選單，可在設定裡保留其中一個。直式清單與雙欄滑鼠介面共用項目和快捷鍵。在支援搜尋的清單中，按主鍵盤 `/` 輸入英文名稱。載具與武器清單可同時顯示繁中和原名。
+
+- **調整順序**　按 `Home` 進入排序模式，用小鍵盤 `−` 上移、`+` 下移，再按 `Home` 完成。順序會自動儲存到 `ghst-order.ini`。
+- **瀏覽載具**　在「生成器」選汽車或摩托車，先選車種，再選車款。按小鍵盤 `5` 或 `6` 進入，按 `4` 回到上一層。
 
 採用下方的 06 設定範例時，可用 F11 切換永不通緝、F12 切換無敵、Insert 切換無限彈藥。小鍵盤 3 前往地圖標記，小鍵盤 7 切換自由移動。從「同伴管理」生成隊員後，預設可用小鍵盤 1 指定瞄準中的 NPC 為隊伍目標。已儲存的個人按鍵配置會影響實際鍵位。
 

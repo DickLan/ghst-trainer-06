@@ -315,6 +315,13 @@ impl App {
                 if !self.menu.pick_visible(i) {
                     return false;
                 }
+                if self.menu.sorting() {
+                    // A click can focus any row, or navigate into a folder.
+                    if self.menu.selected().is_some_and(|it| matches!(it.kind, crate::model::Kind::Submenu(_))) {
+                        self.handle(Input::Select);
+                    }
+                    return true;
+                }
                 let adjustable = self.menu.page().title != crate::desk::KEYS
                     && self.menu.selected().is_some_and(|it| {
                         it.id == "go.menu_mode"
@@ -342,6 +349,17 @@ impl App {
         }
     }
     pub fn handle(&mut self, input: Input) -> bool {
+        if self.menu.sorting() {
+            if matches!(input, Input::Left | Input::Right) {
+                let live = &mut self.live;
+                return self.menu.move_row(input == Input::Right, |page| {
+                    live.path.as_deref().is_some_and(|file| live.order.save_page(file, page).is_ok())
+                });
+            }
+            if matches!(input, Input::Select | Input::Sort | Input::Search | Input::Type(_)) {
+                return self.menu.handle(input, &mut self.backend);
+            }
+        }
         if self.menu.searching() && input != Input::Toggle {
             if matches!(input, Input::Type(_)) { self.typed_at = Some(Instant::now()); }
             return self.menu.handle(input, &mut self.backend);
@@ -656,8 +674,9 @@ fn run() {
     let mut typed = Typable::default();
     let mut withheld = Withheld::default();
     let mut pads = crate::poll::Pads::default();
+    let mut navigation = crate::poll::Navigation::default();
     knobs::log(&format!(
-        "GHST 06 | Atlas layout | menu {} | ride=v1 | input=v2 | squad=v1 | flight=v2 | squad-menu=v2 | ammo=v2 | arrows=tabs | noclip {} | waypoint {} | click {}",
+        "GHST 06 | Atlas layout | menu {} | ride=v1 | input=v3 | vehicle-groups=v1 | sort=Home | squad=v1 | flight=v3 | squad-menu=v2 | ammo=v2 | Num4=Back Num5/6=Enter arrows=tabs | noclip {} | waypoint {} | click {}",
         app.live.key("go.menu_key"),
         app.live.key("more.noclip"),
         app.live.key("world.waypoint"),
@@ -675,8 +694,10 @@ fn run() {
             app.marquee_since = now;
         }
         let pad = pads.buttons();
+        navigation.sync(focused && app.menu.is_open() && app.live.guard() == 0);
+        let physical = navigation.take();
         let held = if focused {
-            Held::of_keys(crate::poll::held_keys().filter_map(|k| app.live.menu_key(k)))
+            Held::of_keys(crate::poll::held_keys(&navigation).filter_map(|k| app.live.menu_key(k)))
         } else {
             Held::default()
         };
@@ -684,7 +705,7 @@ fn run() {
             app.note_pad(true);
         } else if focused {
             // Keyboard activity is noted when a menu key is down.
-            if crate::input::KEYS
+            if physical.is_some() || crate::input::KEYS
                 .iter()
                 .any(|(vk, _)| crate::poll::down(*vk))
             {
@@ -692,6 +713,7 @@ fn run() {
             }
         }
         let was_editing = app.menu.searching();
+        let was_sorting = app.menu.sorting();
         let held = held.union(Held::of_pad(pad));
         let mut changed = false;
         let decision = app.live.poll(focused, &app.menu, crate::poll::down);
@@ -724,10 +746,21 @@ fn run() {
                 changed |=
                     app.click_at((x as f32 / z).round() as i32, (y as f32 / z).round() as i32);
             }
-            for input in keys.step(held, now) {
+            let presses = keys.step(held, now);
+            let sort_edge = physical == Some(Input::Sort) || presses.contains(&Input::Sort);
+            for input in presses {
                 if app.live.capturing() {
                     break;
                 }
+                if sort_edge && !matches!(input, Input::Sort | Input::Toggle) {
+                    continue;
+                }
+                changed |= app.handle(input);
+            }
+            if let Some(input) = physical
+                && app.menu.is_open()
+                && !app.live.capturing()
+            {
                 changed |= app.handle(input);
             }
             if let Some(input) = keys.release_rb(pad) {
@@ -751,20 +784,27 @@ fn run() {
                     changed |= app.handle(Input::Toggle);
                     continue;
                 }
+                if was_sorting || app.menu.sorting() || sort_edge {
+                    continue;
+                }
                 let line = app.hotkey(action);
                 knobs::log(&line);
                 changed = true;
             }
+        }
+        if app.menu.sorting() != was_sorting {
+            keys.stop_adjust_repeat();
         }
         GUARD.store(app.live.guard(), Ordering::Relaxed);
         CLICK.store(
             u16::from(app.live.click() && app.menu.is_open()),
             Ordering::Relaxed,
         );
-        if focused {
+        if focused && !app.menu.sorting() {
             app.live.restore(&mut app.backend);
         }
         let open = app.menu.is_open();
+        navigation.sync(focused && open && app.live.guard() == 0);
         SEARCHING.store(u16::from(app.menu.searching()), Ordering::Relaxed);
         // Closed: presents stop drawing at once. Opened: once its picture
         // is painted (below), so no present shows the one from last time.
@@ -819,6 +859,46 @@ fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn f5_physical_keypad_opens_and_returns_in_both_layouts() {
+        use crate::input::{VK_CLEAR, VK_F5, VK_LEFT, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_RIGHT};
+        use crate::poll::navigation_press;
+        let _one = knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("ghst-nav-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new(Box::new(crate::font::Dots));
+        app.live.path = Some(dir.join("keys.ini"));
+        let toggle = Held::of_keys(app.live.menu_key(VK_F5));
+        assert!(toggle.has(Input::Toggle));
+        app.handle(Input::Toggle);
+        for click in [false, true] {
+            if app.live.click() != click {
+                app.live.style().unwrap();
+            }
+            for (vk, scan, back) in [
+                (VK_NUMPAD5, 0x4c, VK_NUMPAD4),
+                (VK_NUMPAD6, 0x4d, VK_NUMPAD4),
+                (VK_CLEAR, 0x4c, VK_LEFT),
+                (VK_RIGHT, 0x4d, VK_LEFT),
+            ] {
+                assert_eq!(app.menu.page().title, "本機");
+                app.handle(navigation_press(vk, scan << 16).unwrap());
+                assert_eq!(app.menu.depth(), 1);
+                app.handle(navigation_press(back, 0x004b0001).unwrap());
+                assert_eq!(app.menu.depth(), 0);
+                assert_eq!(app.menu.page().title, "本機");
+            }
+            app.handle(navigation_press(VK_RIGHT, 0x014d0001).unwrap());
+            assert_eq!(app.menu.page().title, "生成器");
+            app.handle(navigation_press(VK_LEFT, 0x014b0001).unwrap());
+            assert_eq!(app.menu.page().title, "本機");
+        }
+        app.handle(navigation_press(VK_LEFT, 0x004b0001).unwrap());
+        assert!(!app.menu.is_open());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     #[ignore]
@@ -899,6 +979,18 @@ mod tests {
         app.menu.jump_to(11);
         app.handle(Input::Select);
         assert!(app.live.click());
+        assert!(app.menu.jump_to(1));
+        assert!(app.click_at(250, 140));
+        assert_eq!(app.menu.page().title, "汽車");
+        assert_eq!(app.menu.selected().unwrap().id, "hdr.cars.exotic");
+        assert!(app.hover_at(250, 263));
+        assert_eq!(app.menu.selected().unwrap().id, "hdr.cars.suvs");
+        assert!(app.click_at(250, 263));
+        assert_eq!(app.menu.page().title, "休旅車與皮卡");
+        assert!(app.menu.selected().unwrap().id.starts_with("model."));
+        assert!(app.click_at(790, 32));
+        assert_eq!(app.menu.selected().unwrap().id, "hdr.cars.suvs");
+        app.menu.jump_to(11);
         assert!(!app.hover_at(265, 195));
         assert!(app.click_at(205, 253));
         assert_eq!(app.live.key("go.menu_key"), "F5");
@@ -927,6 +1019,55 @@ mod tests {
         std::fs::remove_file(dir.join("keys.ini")).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }
+    #[test]
+    fn sort_mode_cannot_activate_adjust_bind_or_spawn() {
+        let _one = knobs::TEST_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+        let mut app = App::new(Box::new(crate::font::Dots));
+        let dir = std::env::temp_dir().join(format!("ghst-cars-sort-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        app.live.path = Some(dir.join("keys.ini"));
+        app.handle(Input::Toggle);
+        app.handle(Input::Sort);
+        app.menu.jump_to(11);
+        app.handle(Input::Select);
+        assert!(!app.live.click());
+        app.menu.jump_to(20);
+        app.handle(Input::Select);
+        assert!(!app.live.capturing());
+        app.menu.jump_to(1);
+        app.handle(Input::Select);
+        let id = app.menu.selected().unwrap().id;
+        assert_eq!(id, "hdr.cars.exotic");
+        app.handle(Input::Right);
+        assert_eq!(app.menu.page().items[1].id, id);
+        assert_eq!(app.menu.selected().unwrap().id, id);
+        app.handle(Input::Select);
+        let vehicle = app.menu.selected().unwrap().id;
+        assert!(vehicle.starts_with("model."));
+        app.handle(Input::Select);
+        assert!(app.menu.view(&app.backend).footer.contains("排序中"));
+        app.handle(Input::Right);
+        assert_eq!(app.menu.page().items[1].id, vehicle);
+        app.handle(Input::Back);
+        assert_eq!(app.menu.selected().unwrap().id, id);
+        app.handle(Input::Left);
+        assert_eq!(app.menu.page().items[0].id, id);
+        app.handle(Input::Sort);
+        assert!(!app.menu.sorting());
+        app.menu.jump_to(11);
+        app.handle(Input::Select);
+        assert!(app.live.click());
+        let bindings = std::fs::read(dir.join("keys.ini")).unwrap();
+        app.handle(Input::Sort);
+        app.click_at(250,140);
+        assert!(app.live.click());
+        app.handle(Input::Right);
+        assert_eq!(std::fs::read(dir.join("keys.ini")).unwrap(), bindings);
+        app.handle(Input::Toggle);
+        assert!(!app.menu.sorting());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn atlas_click_switch_and_capture_never_executes_row() {
         let mut app = App::new(Box::new(crate::font::Dots));

@@ -29,6 +29,38 @@ fn page(title: Id, items: Vec<Item>, tab: bool) -> Page {
         searchable: false,
     }
 }
+
+pub(crate) fn vehicle_group(id: &str) -> bool {
+    id.starts_with("hdr.cars.") || id.starts_with("hdr.bikes.")
+}
+
+// Convert the catalog's existing group headers into links. Append only after
+// both root tabs and all fixed pages have their final indices.
+fn group_vehicles(pages: &mut Vec<Page>, index: usize) {
+    let mut rows = std::mem::take(&mut pages[index].items).into_iter().peekable();
+    while let Some(group) = rows.next() {
+        if !group.header || !vehicle_group(group.id) {
+            pages[index].items.push(group);
+            continue;
+        }
+        let mut models = Vec::new();
+        while let Some(row) = rows.next_if(|i| !i.header) {
+            models.push(row);
+        }
+        if models.is_empty() {
+            continue;
+        }
+        let destination = pages.len();
+        pages[index].items.push(link(group.id, group.label, destination));
+        pages.push(Page {
+            title: crate::spawn_zh::group_title(group.id).unwrap_or(group.label),
+            items: models,
+            tab: false,
+            searchable: true,
+        });
+    }
+}
+
 pub fn arrange(mut p: Vec<Page>, live: &Live) -> Vec<Page> {
     let names = [
         "自身",
@@ -168,6 +200,10 @@ pub fn arrange(mut p: Vec<Page>, live: &Live) -> Vec<Page> {
     p.push(page("同伴管理",squad,false));
     p.insert(0, page(SPAWN, spawn, true));
     p.insert(0, main);
+    group_vehicles(&mut p, spawn_index);
+    group_vehicles(&mut p, 6);
+    p[spawn_index].items.sort_by_key(|row| row.id != "hdr.cars.exotic");
+    live.order.apply(&mut p);
     p
 }
 pub(crate) fn label(id: Id, old: Id) -> Id {

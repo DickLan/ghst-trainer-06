@@ -1031,6 +1031,7 @@ impl Leonida {
 /// Rows the menu answers itself.
 fn menus_own(id: Id) -> bool {
     id.starts_with("go.")
+        || crate::desk::vehicle_group(id)
         || matches!(
             id,
             "menu.scale"
