@@ -380,6 +380,8 @@ impl Live {
         {
             let unit = if crate::desk::vehicle_group(first.id) {
                 Some("類")
+            } else if first.id.starts_with("work.") {
+                Some("項")
             } else if first.id.starts_with("model.") {
                 Some("款")
             } else {
@@ -435,6 +437,23 @@ impl Live {
             v.footer_warns = false;
             v.footer_progress = None;
             v.footer_fade = 1.0;
+        } else if let Some(q) = v.search.as_ref()
+            && let Some(floor) = q.weapon_floor
+        {
+            if v.footer_kind == FooterKind::Help {
+                v.footer = if q.shown == 0 {
+                    "找不到項目   退格刪字   Esc 清除"
+                } else if floor {
+                    "↑↓ 選擇   Enter 放地面   Esc 清除"
+                } else {
+                    "↑↓ 選擇   Enter 給角色   Esc 清除"
+                }.into();
+            }
+        } else if menu.searching() && v.caption == "武器" {
+            v.footer = "輸入名稱   ↑↓ 選擇   Enter 執行   Esc 取消".into();
+            v.footer_kind = FooterKind::Help;
+            v.footer_warns = false;
+            v.footer_fade = 1.;
         } else if menu.searching() {
             v.footer = "輸入英文    Enter 保留結果    Esc 清除    Backspace 刪字".into();
             v.footer_kind = FooterKind::Help;
@@ -459,14 +478,23 @@ impl Live {
                 _ if v.caption == "角色" && i.id.starts_with("ped.") => {
                     "Enter 切換角色    按 / 搜尋    PgUp / PgDn 翻頁"
                 }
+                "variant.digger_claw" => "5 / 6 生成新車，等候夾爪確認後再上車",
+                "go.fleet" => "依用途挑車    工程、拖吊、救援與勤務",
+                id if id.starts_with("hdr.fleet.") => "5 / 6 查看車款    / 搜尋英文車名",
+                id if id.starts_with("work.") => crate::fleet::find(id).map_or("功能車", |r|r.help()),
                 _ if crate::desk::vehicle_group(i.id) => {
                     "5 / 6 進入車種    4 返回    / 搜尋車名"
                 }
                 _ if crate::spawn_zh::on_page(&v.caption) && i.id.starts_with("model.") => {
                     "5 / 6 生成載具    4 返回    / 搜尋    PgUp / PgDn 翻頁"
                 }
-                _ if v.caption == "武器" && i.id.starts_with("weapon.") => {
-                    "按 / 搜尋    PgUp / PgDn 翻頁    退格返回"
+                "weapons.pickup" => "按 Enter 切換隨身或地面，滿欄會掉落舊裝備",
+                _ if v.caption == "武器" && (i.id.starts_with("weapon.") || i.id == "weapons.loadout" || i.id.starts_with("more.weapons_")) => {
+                    if crate::config::weapon_pickups() {
+                        "地面　確認手持後放下，已有同款會嘗試補回"
+                    } else {
+                        "隨身　滿欄會掉落舊裝備　/ 搜尋　PgUp / PgDn 翻頁"
+                    }
                 }
                 "go.keys" => "在遊戲中設定快捷鍵，立即生效",
                 "go.save06" => "另存一份目前設定，之後可手動載入",
@@ -1052,6 +1080,175 @@ mod atlas_tests {
             }
         }
     }
+    // Reproduce the menu with the results observed on build 1.0.2.1.
+    // This is a UI test fixture only. The shipping catalog still validates each candidate.
+    const SESSION_07: [u32; 57] = [
+        0xf591e1d5, 0xcecd88ab, 0x9c7767fe, 0xa2fb1cae, 0xb6bbbe49, 0x58a6daa2,
+        0xb46f4efe, 0xedda1bf8, 0x01b42dd9, 0xcf339c0d, 0xc4e9d4ed, 0x73c0e6bd,
+        0x218cbd7d, 0xf6a49c8c, 0xdd26fa33, 0x7f0243fe, 0xa13bcf8e, 0xe33bf980,
+        0x1f1a340c, 0x3def9f33, 0x4969611c, 0x8a545ec9, 0x8d6185fc, 0x98e79c22,
+        0xa17b7528, 0xbb98e9a9, 0xd5b28de0, 0xec26da4a, 0x027df103, 0x2ada4ba0,
+        0x2edafb4b, 0x304358ed, 0x3bb4edf6, 0x44b3e022, 0x535741a4, 0x573fe73a,
+        0x6531e559, 0x72e7b75c, 0x92b24a47, 0xa856495a, 0xc64cc482, 0xd39bacd9,
+        0xdc972f17, 0xf59f9d17, 0xfb1f3128, 0x300aea9f, 0x48281305, 0x665a20b5,
+        0x74fbf8d2, 0x7b806ace, 0x9bfbea47, 0xb77a8708, 0xc35c9bf1, 0x9b1c613c,
+        0xa6023444, 0xccca787d, 0xeba4bbde,
+    ];
+
+    fn preview07(name: &str, view: &crate::model::View) {
+        if let Some(dir) = std::env::var_os("W07_PREVIEW") {
+            let fonts = crate::paint::Fonts::new(&*crate::app::system_fonts(), 1.);
+            for click in [false, true] {
+                let layer = crate::paint::panel::render(view, &fonts, click);
+                let path = PathBuf::from(&dir).join(format!("{name}-{click}.png"));
+                crate::paint::write_png(&path, layer.width, layer.height, &layer.over([8,14,22,255])).unwrap();
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn weapons07_full_live_catalog_has_no_question_marks() {
+        let _one = crate::knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let pages = crate::tree::pages();
+        let live = Live::new(&pages, &base(), None);
+        let mut menu = Menu::new(crate::desk::arrange(pages, &live), 12);
+        let mut b = Fake::default();
+        menu.handle(Input::Toggle, &mut b);
+        menu.extend_weapons(&crate::weapons07::rows(&SESSION_07), &live.order);
+        menu.jump_to(4);
+        let fonts = crate::paint::Fonts::new(&*crate::app::system_fonts(), 1.);
+        let mut ids = std::collections::BTreeSet::new();
+        for row in &menu.page().items {
+            if row.id.starts_with(crate::tree::WEAPON_PREFIX) {
+                assert!(ids.insert(row.id));
+            }
+            let label = crate::spawn_zh::label(menu.page().title, row);
+            for c in label.chars().filter(|c| !c.is_whitespace()) {
+                assert!(c != '?' && c != '\u{fffd}', "{label}");
+                for f in [&fonts.body, &fonts.bold, &fonts.help] {
+                    let g = f.glyph(c).unwrap();
+                    assert!(!g.alpha.is_empty() && g.alpha != f.glyph('?').unwrap().alpha, "{label} missing {c}");
+                }
+            }
+        }
+        assert_eq!(ids.len(), 114);
+        menu.handle(Input::Up, &mut b);
+        let mut v = menu.view(&b);
+        live.decorate(&mut v, &menu);
+        assert_eq!(v.counter, "共 114 項");
+        for s in ["籃球", "網球拍", "迷你美式足球", "彩蛋", "望遠鏡", "相機", "釣竿", "手電筒"] {
+            assert!(v.rows.iter().any(|row| row.label.starts_with(s)), "{s}");
+        }
+        preview07("catalog", &v);
+    }
+
+    // Drive the same key mappings as the poll loop. Never set focus by row index.
+    fn weapon_key(menu: &mut Menu, b: &mut Fake, vk: u8) {
+        use crate::input::{Held, Keys, typable};
+        let now = std::time::Instant::now();
+        let mut keys = Keys::default();
+        let held = Held::of_keys([vk]);
+        let mut presses = keys.step(held, now);
+        if menu.searching() && let Some(c) = typable(vk) {
+            presses.push(Input::Type(c));
+        }
+        assert_eq!(presses.len(), 1, "key {vk}");
+        menu.handle(presses[0], b);
+        assert!(keys.step(held, now).is_empty());
+        assert!(keys.step(Held::default(), now).is_empty());
+    }
+
+    #[test]
+    fn weapons07_shocker_with_fleet_filter_and_dispatch() {
+        use crate::input::{VK_RETURN, VK_NUMPAD5, VK_NUMPAD6, VK_SLASH};
+        let _one = crate::knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let pages = crate::tree::pages();
+        let live = Live::new(&pages, &base(), None);
+        let layout = crate::desk::arrange(pages, &live);
+        assert!(layout.iter().flat_map(|p| &p.items).any(|i| i.id == "variant.digger_claw"));
+        for (q, key) in [("STUN", VK_RETURN), ("SHOCKER", VK_NUMPAD5), ("COIL", VK_NUMPAD6),
+                          ("TASER", VK_RETURN), ("F591E1D5", VK_RETURN)] {
+            let mut menu = Menu::new(layout.clone(), 12);
+            let mut b = Fake::default();
+            menu.handle(Input::Toggle, &mut b);
+            menu.extend_weapons(&crate::weapons07::rows(&SESSION_07), &live.order);
+            menu.jump_to(4);
+            assert_eq!(menu.view(&b).search.unwrap().total, 114);
+            weapon_key(&mut menu, &mut b, VK_SLASH);
+            for vk in q.bytes() { weapon_key(&mut menu, &mut b, vk); }
+            let mut view = menu.view(&b);
+            live.decorate(&mut view, &menu);
+            assert!(menu.searching());
+            assert_eq!(view.counter, "1 / 114 項");
+            assert_eq!(view.rows.len(), 1);
+            assert_eq!(view.rows[view.highlight].label, "電擊槍(Coil Shocker)");
+            assert_eq!(view.search.as_ref().unwrap().weapon_floor, Some(false));
+            assert!(view.footer.contains("Enter 給角色"));
+            assert!(b.calls.is_empty());
+            if q == "STUN" { preview07("stun", &view); }
+            weapon_key(&mut menu, &mut b, key);
+            assert_eq!(b.calls, [("weapon.f591e1d5", Value::None)]);
+            assert!(!menu.searching());
+            menu.show("測試回報".into(), true);
+            let mut report = menu.view(&b);
+            live.decorate(&mut report, &menu);
+            assert!(report.footer_warns && report.footer == "測試回報");
+        }
+    }
+
+    #[test]
+    fn weapons07_navigate_change_destination_clear_and_retry() {
+        use crate::input::{VK_BACK, VK_DOWN, VK_UP, VK_LEFT, VK_RIGHT, VK_RETURN, VK_SLASH};
+        let _one = crate::knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let pages = crate::tree::pages();
+        let live = Live::new(&pages, &base(), None);
+        let mut menu = Menu::new(crate::desk::arrange(pages, &live), 12);
+        let mut b = Fake::default();
+        menu.handle(Input::Toggle, &mut b);
+        menu.extend_weapons(&crate::weapons07::rows(&SESSION_07), &live.order);
+        menu.jump_to(4);
+        for vk in [VK_SLASH, b'S', b'T', b'U', b'N', b'X', VK_RETURN, VK_RIGHT] {
+            weapon_key(&mut menu, &mut b, vk);
+        }
+        assert!(b.calls.is_empty() && menu.selected().is_none() && menu.searching());
+        let mut empty = menu.view(&b);
+        live.decorate(&mut empty, &menu);
+        assert!(empty.footer.contains("找不到"));
+        preview07("empty", &empty);
+        for vk in [VK_BACK, VK_RIGHT, VK_RIGHT] { weapon_key(&mut menu, &mut b, vk); }
+        assert_eq!(b.calls, [("weapons.pickup", Value::Index(1))]);
+        let mut view = menu.view(&b);
+        live.decorate(&mut view, &menu);
+        assert!(view.footer.contains("Enter 放地面"));
+        assert_eq!(view.search.as_ref().unwrap().weapon_floor, Some(true));
+        assert_eq!(menu.selected().unwrap().id, "weapon.f591e1d5");
+        preview07("floor", &view);
+        weapon_key(&mut menu, &mut b, VK_RETURN);
+        assert_eq!(b.calls[1], ("weapon.f591e1d5", Value::None));
+        for vk in [VK_SLASH, b'B', b'A', b'L', b'L'] { weapon_key(&mut menu, &mut b, vk); }
+        let first = menu.selected().unwrap().id;
+        weapon_key(&mut menu, &mut b, VK_DOWN);
+        let second = menu.selected().unwrap().id;
+        assert_ne!(first, second);
+        weapon_key(&mut menu, &mut b, VK_UP);
+        assert_eq!(menu.selected().unwrap().id, first);
+        for vk in [VK_DOWN, VK_LEFT] { weapon_key(&mut menu, &mut b, vk); }
+        let mut multi = menu.view(&b);
+        live.decorate(&mut multi, &menu);
+        assert_eq!(multi.highlight, 1);
+        assert!(multi.rows.len() > 1 && multi.rows.iter().all(|r| r.label.to_ascii_lowercase().contains("ball")));
+        preview07("multi", &multi);
+        weapon_key(&mut menu, &mut b, VK_RETURN);
+        assert_eq!(&b.calls[2..], &[("weapons.pickup", Value::Index(0)), (second, Value::None)]);
+        weapon_key(&mut menu, &mut b, 0x1b);
+        assert_eq!(menu.page().title, "武器");
+        assert_eq!(menu.view(&b).search.unwrap().shown, 114);
+        for vk in [VK_SLASH, VK_RETURN, VK_SLASH, b'S', 0x1b] { weapon_key(&mut menu, &mut b, vk); }
+        assert_eq!(b.calls.len(), 4);
+        assert!(!menu.searching() && menu.view(&b).search.unwrap().query.is_empty());
+    }
+
     #[test]
     fn weapon_ui_bilingual_coverage_search_and_marquee() {
         use crate::paint::panel::render_at;
@@ -1156,14 +1353,8 @@ mod atlas_tests {
         for c in "moreland".chars() {
             m.handle(Input::Type(c), &mut backend);
         }
-        m.handle(Input::Select, &mut backend); // finish text entry before navigating results
-        let v = m.view(&backend);
-        let at = v
-            .rows
-            .iter()
-            .position(|r| r.label.contains("Moreland"))
-            .expect("original search");
-        assert!(m.pick_visible(at));
+        assert!(m.selected().unwrap().label.contains("Moreland"));
+        assert!(backend.calls.is_empty());
         let mut v = m.view(&backend);
         l.decorate(&mut v, &m);
         assert_eq!(v.counter, "1 / 57 項");
@@ -1181,7 +1372,8 @@ mod atlas_tests {
             }
             assert_eq!(a.pixels != b.pixels, over > 0);
         }
-        m.handle(Input::Up, &mut backend);
+        m.handle(Input::Escape, &mut backend);
+        m.handle(Input::Down, &mut backend);
         let mut short = m.view(&backend);
         l.decorate(&mut short, &m);
         assert_ne!(short.highlight, v.highlight);
@@ -1257,6 +1449,120 @@ mod atlas_tests {
     }
 
     #[test]
+    fn fleet07_originals_shortcuts_and_search() {
+        let p = crate::tree::pages();
+        let live = Live::new(&p, &base(), None);
+        let layout = crate::desk::arrange(p, &live);
+        assert_eq!(layout[1].items[5].id, "go.fleet");
+        let Kind::Submenu(top)=layout[1].items[5].kind else{panic!("missing function list")};
+        assert_eq!(layout[top].title,"功能車");
+        assert_eq!(layout[top].items.len(),8);
+        let mut total=0;
+        let fonts=crate::paint::Fonts::new(&*crate::app::system_fonts(),1.);
+        let preview=|m:&Menu,b:&Fake,name:&str|{
+            if let Some(dir)=std::env::var_os("FLEET_PREVIEW"){
+                let mut v=m.view(b);
+                live.decorate(&mut v,m);
+                for click in [true,false]{
+                    let layer=crate::paint::panel::render(&v,&fonts,click);
+                    let path=PathBuf::from(&dir).join(format!("{name}-{click}.png"));
+                    crate::paint::write_png(&path,layer.width,layer.height,&layer.over([8,14,22,255])).unwrap();
+                }
+            }
+        };
+        let mut m=Menu::new(layout.clone(),12);
+        let mut b=Fake::default();
+        m.handle(Input::Toggle,&mut b);
+        m.handle(Input::TabNext,&mut b);
+        for _ in 0..5{m.handle(Input::Down,&mut b);}
+        assert_eq!(m.selected().unwrap().id,"go.fleet");
+        preview(&m,&b,"entry");
+        m.handle(Input::Select,&mut b);
+        assert_eq!(m.page().title,"功能車");
+        preview(&m,&b,"category");
+        m.handle(Input::Select,&mut b);
+        m.handle(Input::Down,&mut b);
+        assert_eq!(m.selected().unwrap().id,"work.tools.digger.bucket");
+        preview(&m,&b,"tools");
+        m.handle(Input::Back,&mut b);
+        assert!(b.calls.is_empty());
+        for c in &layout[top].items{
+            let Kind::Submenu(dest)=c.kind else{panic!("missing list")};
+            let page=&layout[dest];
+            assert!(page.searchable && !page.tab && !page.items.is_empty());
+            assert!(m.jump_to(dest));
+            for i in &page.items{
+                let entry=crate::fleet::find(i.id).unwrap();
+                assert_eq!(entry.title,i.label);
+                assert_eq!(m.selected().unwrap().id,i.id);
+                for ch in i.label.chars().filter(|c|!c.is_ascii()){
+                    assert!(fonts.body.glyph(ch).is_some_and(|g|!g.alpha.is_empty() && g.alpha != fonts.body.glyph('?').unwrap().alpha),"{ch}");
+                }
+                assert_eq!(i.kind,Kind::Action);
+                m.handle(Input::Select,&mut b);
+                assert_eq!(b.calls.pop(),Some((entry.id,Value::None)));
+                assert!(b.calls.is_empty());
+                total+=1;
+                m.handle(Input::Down,&mut b);
+            }
+        }
+        assert_eq!(total,232);
+        for (q,expected) in [("claw","work.tools.digger.claw"),("bucket","work.tools.digger.bucket"),("taxi","work.service.minivan.taxi"),("plough","work.tools.packer.plough"),("cr5013","work.tools.crane.cranehook")] {
+            let mut m=Menu::new(layout.clone(),12);
+            m.handle(Input::Toggle,&mut b);
+            m.jump_to(top);
+            m.handle(Input::Search,&mut b);
+            for c in q.chars(){m.handle(Input::Type(c),&mut b);}
+            m.handle(Input::Select,&mut b);
+            m.handle(Input::Select,&mut b);
+            assert_eq!(m.selected().unwrap().id,expected,"{q}");
+            assert!(b.calls.is_empty());
+            m.handle(Input::Select,&mut b);
+            assert_eq!(b.calls.pop(),Some((expected,Value::None)));
+        }
+    }
+
+    #[test]
+    fn b3000_claw_follows_original_and_is_a_distinct_searchable_action() {
+        let p = crate::tree::pages();
+        let live = Live::new(&p, &base(), None);
+        let layout = crate::desk::arrange(p, &live);
+        let id = "variant.digger_claw";
+        assert_eq!(layout.iter().flat_map(|p| &p.items).filter(|r| r.id==id).count(), 1);
+        let pg = layout.iter().find(|p| p.items.iter().any(|r| r.id==id)).unwrap();
+        assert_eq!(pg.title,"卡車及工業車");
+        let original = pg.items.iter().position(|i| i.id=="model.digger").unwrap();
+        assert_eq!(pg.items[original+1].id,id);
+        assert!(crate::spawn_zh::label(pg.title,&pg.items[original+1]).contains("夾爪版"));
+        for (q, target) in [("b3000","model.digger"),("claw",id),("digger_claw",id)] {
+            let mut m = Menu::new(layout.clone(), 12);
+            let mut b = Fake::default();
+            m.handle(Input::Toggle,&mut b);
+            m.handle(Input::TabNext,&mut b);
+            m.handle(Input::Select,&mut b);
+            m.handle(Input::Search,&mut b);
+            for c in q.chars() { m.handle(Input::Type(c), &mut b); }
+            m.handle(Input::Select,&mut b);
+            m.handle(Input::Select,&mut b);
+            assert!(b.calls.is_empty());
+            assert_eq!(m.selected().unwrap().id,target);
+            if target==id && q=="claw" {
+                if let Some(path) = std::env::var_os("B3000_PREVIEW") {
+                    let fonts = crate::paint::Fonts::new(&*crate::app::system_fonts(),1.);
+                    let mut v = m.view(&b);
+                    live.decorate(&mut v,&m);
+                    for click in [false,true] {
+                        let layer = crate::paint::panel::render(&v,&fonts,click);
+                        crate::paint::write_png(&std::path::PathBuf::from(&path).join(format!("claw-{click}.png")),layer.width,layer.height,&layer.over([8,14,22,255])).unwrap();
+                    }
+                }
+            }
+            m.handle(Input::Select,&mut b);
+            assert_eq!(b.calls, [(target, Value::None)]);
+        }
+    }
+
+    #[test]
     fn vehicle_groups_keep_every_model_and_only_final_select_dispatches() {
         let p = crate::tree::pages();
         let live = Live::new(&p, &base(), None);
@@ -1276,6 +1582,10 @@ mod atlas_tests {
                 println!("vehicle group {} {}", child.title, child.items.len());
                 for model in &child.items {
                     assert_eq!(model.kind, Kind::Action);
+                    if model.id == "variant.digger_claw" {
+                        assert_eq!(category.id, "hdr.cars.trucks");
+                        continue; // One extra action, not an additional vehicle model.
+                    }
                     let code = model.id.strip_prefix("model.").unwrap();
                     assert_eq!(crate::classes::group_of(code).unwrap().id(), category.id);
                     assert!(ids.insert(code));

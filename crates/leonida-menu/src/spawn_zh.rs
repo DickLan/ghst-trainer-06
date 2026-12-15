@@ -17,6 +17,7 @@ pub fn name(id: &str) -> Option<&'static str> {
         "go.bikes" => "摩托車(Motorbikes)",
         "go.boats" => "船隻(Boats)",
         "go.carlist" => "汽車(Vehicles)",
+        "go.fleet" => "功能車(Utility)",
         "go.peds" => "角色與動物(Character)",
         "go.planes" => "飛行器(Aircraft)",
         "hdr.bikes.bicycles" => "自行車(Bicycles)",
@@ -116,6 +117,7 @@ pub fn name(id: &str) -> Option<&'static str> {
         "model.devanity" => "1959 年式 亞班尼 虛榮('59 Albany Devanity)",
         "model.deviant" => "1972 年式 夏斯特 叛逆者('72 Schyster Deviant)",
         "model.dibnah" => "考爾德 迪布納(Calder Dibnah)",
+        "variant.digger_claw" => "B3000 夾爪版(B3000 Claw)",
         "model.digger" => "B3000 挖土機(B3000 Excavator)",
         "model.dinghy" => "丁格斯 科莫(Dingus Como)",
         "model.dodo" => "巨象 渡渡鳥(Mammoth Dodo)",
@@ -1234,6 +1236,9 @@ pub fn name(id: &str) -> Option<&'static str> {
 // The UI uses the original catalog name to look up a display translation.
 // Pinned controls already have a Chinese label from desk::arrange.
 fn weapon_row(item: &Item) -> Option<String> {
+    if item.id.starts_with("weapon.") && let Some(text)=crate::weapons07::label(item.id) {
+        return Some(text);
+    }
     let original = match item.id {
         "player.ammo" => "Infinite ammo",
         "more.explosive" => "Explosive bullets",

@@ -4,17 +4,29 @@
 
 ## 下載與安裝
 
-[下載 06 R2 Windows x64 免編譯版（ZIP）](https://github.com/DickLan/ghst-trainer-06/releases/download/trainer06-r2/ghst-trainer-06-r2-windows-x64.zip) · [版本說明與 SHA-256](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r2)
+[下載 06 R3 Windows x64 免編譯版（ZIP）](https://github.com/DickLan/ghst-trainer-06/releases/download/trainer06-r3/ghst-trainer-06-r3-windows-x64.zip) · [版本說明與 SHA-256](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r3)
 
 解壓縮並正常結束遊戲後，把 `ghst-trainer.dll` 放到相容單機載入器的模組目錄。首次安裝可把 `ghst-trainer-06.example.ini` 複製到 DLL 旁，命名為 `ghst-trainer.ini`。若已有個人設定，請先備份再比對。進入故事模式後，按 **F4 或 F5** 開啟選單。
 
-從 R1 升級時，只需在遊戲關閉後替換 DLL，保留原本的設定檔。
+從 R1 或 R2 升級時，正常結束遊戲，先備份舊版 DLL，再替換 DLL。保留 `ghst-trainer.ini`、`ghst-hotkeys.ini`、`ghst-profile.ini` 和 `ghst-order.ini`。若整合包會驗證模組檔案，請使用整合包提供的更新方式。
 
-## 選單範例
+## R3 新功能
+
+[完整更新紀錄](CHANGELOG.md) · [上一版 R2](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r2)
+
+- **按用途找車。** 從「生成器 → 功能車」進入 8 個分類，涵蓋 135 款車、232 個選項。原有車款仍在原來的分類。
+- **選擇工程配件。** 在「工程機具」選 B3000 夾爪版或鏟斗版，也能試試 CR5013 吊車拖鉤和 Packer 推鏟。等選單下方顯示換裝結果後再上車。部分配件可能只有外觀差異。
+- **改善清單與搜尋。** 擴充武器選單，修正中文字顯示成問號和搜尋結果未選中的問題。清單會依遊戲環境調整。物品欄滿時，原有裝備可能掉到地面。
+
+<img src="docs/utility-06.png" width="820" alt="R3 雙欄選單預覽，工程機具列出 B3000 夾爪和鏟斗、CR5013 吊車拖鉤及 Packer 推鏟">
+
+上圖由 R3 的選單測試產生。各配件的操作效果仍需進入遊戲確認。
+
+## 直式選單範例
 
 <img src="docs/menu-06.png" width="440" alt="GHST 06 繁體中文直式選單，本機分頁列出自身、武器、載具、傳送、顯示、世界、其他和設定，右上角顯示 Home 排序">
 
-這張截圖拍於底部提示更新前。R2 在「退格返回」右邊也會顯示 **Home 排序**。
+這張截圖拍於底部提示更新前。從 R2 起，選單在「退格返回」右邊也會顯示 **Home 排序**。
 
 ## 06 的操作
 

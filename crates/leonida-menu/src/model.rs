@@ -258,6 +258,8 @@ pub enum FooterKind {
 /// A searchable page's filter, as drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchView {
+    /// Present only while choosing a filtered weapon. Always read the real setting.
+    pub weapon_floor: Option<bool>,
     pub editing: bool,
     pub query: String,
     pub total: usize,
@@ -489,6 +491,13 @@ impl Menu {
         self.message = Some((line, kind, std::time::Instant::now()));
     }
 
+    pub(crate) fn extend_weapons(&mut self, rows: &[Item], order: &crate::ordering::Order) {
+        if let Some(page) = self.pages.iter_mut().find(|page| page.title == "武器") {
+            page.items.extend_from_slice(rows);
+            order.apply(std::slice::from_mut(page));
+        }
+    }
+
     pub fn visible(&self) -> usize {
         self.visible
     }
@@ -606,7 +615,15 @@ impl Menu {
             return true;
         }
         let hay = |s: &str| s.to_ascii_lowercase().replace(' ', "_");
-        hay(item.label).contains(&q) || hay(item.id).contains(&q)
+        hay(item.label).contains(&q) || hay(item.id).contains(&q) || crate::weapons07::alias(item, &q)
+    }
+
+    pub(crate) fn weapon_results(&self) -> bool {
+        self.page().title == "武器" && self.page().searchable && !self.filter.is_empty()
+    }
+
+    fn on_floor(backend: &dyn Backend) -> bool {
+        matches!(backend.value("weapons.pickup"), Value::Index(1) | Value::Bool(true))
     }
 
     fn listed(&self) -> Vec<&Item> {
@@ -619,6 +636,12 @@ impl Menu {
             .filter(|i| {
                 if i.header || i.hide_when_searching {
                     return false;
+                }
+                // Search results are actions only. Never land on a toggle or a preset.
+                if self.weapon_results() {
+                    return !self.filter.trim().is_empty()
+                        && i.id.starts_with(crate::tree::WEAPON_PREFIX)
+                        && Menu::matches(i, &self.filter);
                 }
                 i.pinned || Menu::matches(i, &self.filter) || self.vehicle_match(i)
             })
@@ -869,8 +892,43 @@ impl Menu {
                 _ => {}
             }
         }
+        if self.weapon_results() {
+            match input {
+                Input::TabPrev | Input::Left | Input::TabNext | Input::Right => {
+                    if self.selected().is_none() { return false; }
+                    let floor = matches!(input, Input::Right | Input::TabNext);
+                    if Self::on_floor(backend) == floor { return false; }
+                    let Some(item) = self.page().items.iter().find(|i| i.id == "weapons.pickup").cloned()
+                        else { return false; };
+                    self.apply(&item, Value::Index(usize::from(floor)), backend);
+                    // Both layouts already indicate the destination. Retain errors and save warnings.
+                    if matches!(&self.message, Some((s, FooterKind::Success, _)) if s.starts_with("給予位置")) {
+                        self.message = None;
+                    }
+                    return true;
+                }
+                Input::Escape | Input::Back if !self.searching() => {
+                    self.filter.clear();
+                    self.reset_list_cursor();
+                    return true;
+                }
+                Input::Search if !self.searching() => {
+                    self.editing = true;
+                    self.filter.clear();
+                    self.reset_list_cursor();
+                    return true;
+                }
+                Input::Select => {
+                    if self.filter.trim().is_empty() || self.selected().is_none() { return false; }
+                    // Fall through to the normal action once, with the highlighted row intact.
+                    self.editing = false;
+                }
+                _ => {}
+            }
+        }
         if self.searching() {
             match input {
+                Input::Up | Input::Down | Input::PageUp | Input::PageDown if self.weapon_results() => {}
                 Input::Select | Input::Search => { self.editing = false; return true; }
                 Input::Escape => {
                     self.editing = false;
@@ -1184,6 +1242,7 @@ impl Menu {
                 .count();
             let shown = listed.iter().filter(|i| !i.pinned && !i.header).count();
             Some(SearchView {
+                weapon_floor: self.weapon_results().then(|| Self::on_floor(backend)),
                 editing: self.searching(),
                 query: self.filter.clone(),
                 total,

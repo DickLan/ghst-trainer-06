@@ -15,8 +15,10 @@
 !/crates/
 !/crates/**/
 !/crates/*/Cargo.toml
+!/crates/leonida-menu/build.rs
 !/crates/*/src/**/*.rs
 !/design/
 !/design/.gitignore
 !/docs/
 !/docs/menu-06.png
+!/docs/utility-06.png

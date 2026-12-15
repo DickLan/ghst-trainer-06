@@ -26,7 +26,7 @@ fn floats3(b: &[u8]) -> Option<[f32; 3]> {
 
 /// The teleport waiting for the ground, with what it moves; the spawn waiting for its vehicle.
 static LANDING: Mutex<Option<(Landing, Target)>> = Mutex::new(None);
-static WATCH: Mutex<Option<SpawnWatch>> = Mutex::new(None);
+static WATCH: Mutex<Option<(SpawnWatch, Option<&'static super::FleetRow>)>> = Mutex::new(None);
 /// Whether either waits: the game's thread then runs our work every update.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -41,9 +41,12 @@ fn landing() -> std::sync::MutexGuard<'static, Option<(Landing, Target)>> {
     LANDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn watch() -> std::sync::MutexGuard<'static, Option<SpawnWatch>> {
+fn watch() -> std::sync::MutexGuard<'static, Option<(SpawnWatch, Option<&'static super::FleetRow>)>> {
     WATCH.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+pub(super) fn spawn_waiting() -> bool { watch().is_some() }
+pub(super) fn variant_waiting() -> bool { watch().as_ref().is_some_and(|(_, spec)| spec.is_some()) }
 
 fn refresh_busy() {
     let waits = landing().is_some() || watch().is_some();
@@ -439,6 +442,7 @@ impl Game {
         key: u64,
         frame: u64,
         water: Option<[f32; 3]>,
+        spec: Option<&'static super::FleetRow>,
     ) -> Result<(), String> {
         if let Some(site) = self
             .engine
@@ -451,12 +455,12 @@ impl Game {
             .into_iter()
             .map(|(v, _, _)| v)
             .collect();
-        *watch() = Some(SpawnWatch {
+        *watch() = Some((SpawnWatch {
             key,
             before,
             since: frame,
             water,
-        });
+        }, spec));
         refresh_busy();
         Ok(())
     }
@@ -466,14 +470,23 @@ impl Game {
     /// # Safety
     /// On the game's thread, from the deferred call.
     pub(super) unsafe fn keep_spawn(&self, frame: u64) {
-        let Some(w) = watch().clone() else { return };
+        let Some((w, spec)) = watch().clone() else { return };
         let me = self.ped().and_then(|p| self.position_of(p));
         let picked = match (self.vehicles_of(w.key), me) {
-            (Ok(seen), Some(me)) => w.pick(&seen, me).map(|v| (v, me)),
+            (Ok(seen), Some(me)) => {
+                if let Some(row) = spec && super::jobs::ambiguous(row, &w, &seen, me) {
+                    *watch() = None;
+                    refresh_busy();
+                    super::jobs::fail(row, "有多台新車，已取消換裝");
+                    return;
+                }
+                w.pick(&seen, me).map(|v| (v, me))
+            },
             (Err(why), _) => {
                 log(&format!(
                     "update {frame}: spawn: not put on the ground: {why}"
                 ));
+                if let Some(row) = spec { super::jobs::fail(row,"無法辨識新車"); }
                 *watch() = None;
                 refresh_busy();
                 return;
@@ -482,6 +495,7 @@ impl Game {
         };
         let Some((veh, me)) = picked else {
             if w.expired(frame) {
+                if let Some(row) = spec { super::jobs::fail(row,"等候新車逾時"); }
                 log(&format!(
                     "update {frame}: spawn: the vehicle did not show up near you in {} updates; not put on the ground",
                     place::SPAWN_WAIT
@@ -493,6 +507,9 @@ impl Game {
         };
         *watch() = None;
         refresh_busy();
+        if let Some(row) = spec {
+            super::jobs::schedule(self, row, veh);
+        }
         let first = self.position_of(veh);
         if let Some([x, y, h]) = w.water {
             let on = [x, y, h + place::BOAT_ABOVE_WATER];

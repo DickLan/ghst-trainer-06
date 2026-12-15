@@ -15,6 +15,7 @@ const CARD: Colour = [30, 37, 51, 255];
 pub(crate) enum Hit {
     Nav(usize),
     Row(usize, i8),
+    Destination(bool),
     Back,
     Up,
     Down,
@@ -35,6 +36,8 @@ pub(crate) fn hit(x: i32, y: i32) -> Option<Hit> {
     }
     if (493..=538).contains(&y) {
         return match x {
+            420..=557 if (497..535).contains(&y) => Some(Hit::Destination(false)),
+            568..=705 if (497..535).contains(&y) => Some(Hit::Destination(true)),
             750..=837 => Some(Hit::Up),
             844..=930 => Some(Hit::Down),
             _ => None,
@@ -108,6 +111,14 @@ impl Draw<'_> {
             None,
             0,
         );
+    }
+    fn destinations(&mut self, x: i32, y: i32, floor: bool) {
+        for (i, label) in ["← 隨身", "地面 →"].iter().enumerate() {
+            let active = (i == 1) == floor;
+            let left = x + 148 * i as i32;
+            self.box_at(left, y, 138, 38, 5, if active { BLUE } else { CARD });
+            self.word(&self.f.bold, label, left + 69, y + 19, 134, if active { TEXT } else { SUB }, 1);
+        }
     }
     fn tick(&mut self, x: i32, y: i32, on: bool, active: bool) {
         let s = self.s;
@@ -301,6 +312,13 @@ fn home_hint_fits_the_list_footer() {
     }
 }
 
+fn destination(v: &View) -> Option<bool> {
+    v.search.as_ref().filter(|s| s.shown > 0).and_then(|s| s.weapon_floor)
+}
+pub(crate) fn list_height(v: &View) -> i32 {
+    242 + v.rows.len() as i32 * 43 + if destination(v).is_some() { 50 } else { 0 }
+}
+
 #[cfg(test)]
 pub(crate) fn render(v: &View, f: &Fonts, click: bool) -> Layers {
     render_at(v, f, click, 0).0
@@ -312,7 +330,7 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
     let (w, h) = if click {
         (944, 602)
     } else {
-        (540, 158 + rows * 43 + 84)
+        (540, list_height(v))
     };
     let preview = v
         .preview
@@ -340,9 +358,18 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
     } else {
         v.caption.clone()
     };
+    let hint = if v.sorting {
+        "Home 完成"
+    } else if let Some(q) = &v.search
+        && q.weapon_floor.is_some()
+    {
+        if q.editing { "退格刪字" } else { "/ 重新搜尋" }
+    } else {
+        "Home 排序"
+    };
     if click {
         d.box_at(0, 0, w, 5, 0, BLUE);
-        d.word(&f.bold, if v.sorting { "Home 完成" } else { "Home 排序" }, 23, 34, 150, ACCENT, 0);
+        d.word(&f.bold, hint, 23, 34, 150, ACCENT, 0);
         d.word(&f.body, &caption, 188, 34, 442, TEXT, 0);
         for (x, b, t) in [(642, 108, "快捷鍵"), (755, 94, "返回"), (855, 78, "關閉")] {
             d.box_at(x, 14, b, 40, 5, CARD);
@@ -392,6 +419,12 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
             if col == 1 && rows <= 6 {
                 let guidance = if v.sorting {
                     ["8 / 2 選擇項目", "− 上移    + 下移", "每次移動自動儲存", "Home 結束排序"]
+                } else if v.search.as_ref().is_some_and(|q| q.weapon_floor.is_some() && q.shown == 0) {
+                    ["找不到項目", "按退格鍵修改搜尋", "按 Esc 回到完整清單", ""]
+                } else if let Some(floor) = destination(v) {
+                    ["↑↓ 選擇搜尋結果", "← 隨身    → 地面",
+                     if floor { "按 Enter 或點擊項目放到地面" } else { "按 Enter 或點擊項目給角色" },
+                     "同類欄位已滿時會掉落舊裝備"]
                 } else { [
                     "點擊項目執行或切換",
                     "點兩側箭頭或按小鍵盤 − / + 調整",
@@ -419,7 +452,10 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
             d.box_at(x, 497, 86, 38, 4, CARD);
             d.word(&f.bold, t, x + 43, 516, 76, TEXT, 1);
         }
-        d.word(&f.bold, &v.counter, 192, 516, 400, SUB, 0);
+        if let Some(floor) = destination(v) {
+            d.destinations(420, 497, floor);
+        }
+        d.word(&f.bold, &v.counter, 192, 516, if destination(v).is_some() { 218 } else { 400 }, SUB, 0);
         d.word(&f.bold, "GHST   /   06", 24, 516, 145, ACCENT, 0);
     } else {
         d.box_at(0, 0, w, 108, 10, [9, 25, 49, 255]);
@@ -442,7 +478,7 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
             ACCENT,
             1,
         );
-        d.word(&f.help, if v.sorting { "Home 完成" } else { "Home 排序" }, w - 18, 49, 129, ACCENT, 2);
+        d.word(&f.help, hint, w - 18, 49, 129, ACCENT, 2);
         for (i, t) in ["本機", "生成器"].iter().enumerate() {
             d.box_at(
                 i as i32 * 270,
@@ -456,6 +492,15 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
         }
         for i in 0..rows {
             d.row(v, i as usize, 0, 158 + 43 * i, w, 43, false);
+        }
+        if let Some(floor) = destination(v) {
+            d.destinations(16, h - 126, floor);
+            let caution = if f.help.measure("滿欄會掉落舊裝備") <= px(212) as i32 {
+                "滿欄會掉落舊裝備"
+            } else {
+                "滿欄掉舊裝備"
+            };
+            d.word(&f.help, caution, w - 16, h - 107, 212, SUB, 2);
         }
         d.box_at(0, h - 82, w, 1, 0, BLUE);
         d.word(&f.bold, &caption, 16, h - 62, 343, ACCENT, 0);

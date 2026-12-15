@@ -1,12 +1,18 @@
 # Notices and attribution
 
-## GHST Trainer 06 modifications, 2026-12-11 to 2026-12-13
+## GHST Trainer 06 modifications, 2026-12-11 to 2026-12-15
 
 The 06 contributors modified GHST Trainer v0.5.2 for the single-player menu, bilingual catalog, keyboard and pointer controls, vehicle travel and companion management. The modified work is distributed under GPL-3.0-or-later. The file list and dates in [CHANGELOG.md](CHANGELOG.md) identify downstream changes to the upstream files described below. [GHST Trainer source at the base revision](https://github.com/ghstace/ghst-trainer/tree/ce82c570c271ebfc2f510076862f09209f145394)
 
 The Traditional Chinese display labels in `crates/leonida-menu/src/spawn_zh.rs` adapt the upstream catalog and ped-model tables with translated labels, retaining the original names and identifiers. The original database is credited to modpapi's ScriptHook VI NativeDB under CC BY 4.0. Data used for the added companion actions were checked against the ViceHook copy of that database. [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) · [ViceHook database revision](https://github.com/0x000NULL/vicehook/blob/f08ca1ff2276d46d0ee3e2e3700938a856425cbc/data/natives-1794606036.json) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 The companion work also used ACDevkit's Kerosene as a reference for story-mode behavior. The relevant 06 implementation is in `crates/ghst-trainer/src/game_actions/squad.rs`. Its MIT notice is reproduced in [THIRD_PARTY.md](THIRD_PARTY.md). [Kerosene reference revision](https://github.com/ACDevkit/Kerosene/tree/e185d444912bb926d7f6a9d07d6467403c50535e)
+
+### Additional references for 06 R3, 2026-12-15
+
+The 06 contributors adapted the single-player vehicle and equipment menu changes from the 07 development build. The vehicle options draw on ACDevkit's [Kerosene vehicle tables](https://github.com/ACDevkit/Kerosene/tree/ba9169ab45012678344d6495597385c6962bf197/data) and [vehicle preset notes](https://kerosene.gg/research/vehicles/models-and-variants/). The utility menu groups the selected model, part and preset identifiers by use and adds Traditional Chinese labels. The equipment catalog cross-references the [Kerosene item index](https://kerosene.gg/research/database/weapons/) with identifiers observed in a local 1.0.2.1 name table. The menu filters additional entries at runtime. The MIT notice for Kerosene is included in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+The included utility menu preview was rendered from the 06 R3 source. The release contains no game executable, loader, save files or private configuration.
 
 ## Notices carried forward from GHST Trainer v0.5.2
 

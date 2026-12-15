@@ -28,7 +28,7 @@ MIT notice (ViceHook, gta6master):
 > OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 > DEALINGS IN THE SOFTWARE.
 
-## Kerosene reference used by 06 (2026-12-12)
+## Kerosene references used by 06 (2026-12-12 and 2026-12-15)
 
 MIT License
 

@@ -24,6 +24,8 @@
 pub mod actions;
 mod app;
 pub mod catalog;
+pub mod weapons07;
+pub mod fleet;
 pub mod classes;
 pub mod config;
 pub mod font;

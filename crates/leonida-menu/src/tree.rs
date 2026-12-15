@@ -387,7 +387,7 @@ fn weapon_items() -> Vec<Item> {
         Item::new(
             "weapons.pickup",
             "Give to",
-            "On me: the weapon goes into your inventory. On floor: it is dropped as a pickup you can walk over (at your feet). Kept in ghst-trainer.ini. Left, Right or Enter flips it.",
+            "按 Enter 切換隨身或地面，滿欄會掉落舊裝備。",
             Kind::Choice(&GIVE_TO),
         )
         .pinned(),
@@ -403,7 +403,7 @@ fn weapon_items() -> Vec<Item> {
             action(
                 id,
                 label,
-                "The game's own cheat weapon set, given to you (ViceMenu's way).",
+                "06 單機組合，依給予位置逐項處理。",
             )
             .pinned()
             .new_test(),
@@ -423,7 +423,7 @@ fn weapon_items() -> Vec<Item> {
         }
         let id = leak(format!("{WEAPON_PREFIX}{:08x}", w.hash));
         let help = leak(format!(
-            "{}: carry it, with 250 rounds. Left and Right turn the page.",
+            "{}: check carried item or ground entity after delivery.",
             w.group
         ));
         items.push(Item::new(id, w.name, help, Kind::Action));

@@ -31,7 +31,7 @@ fn page(title: Id, items: Vec<Item>, tab: bool) -> Page {
 }
 
 pub(crate) fn vehicle_group(id: &str) -> bool {
-    id.starts_with("hdr.cars.") || id.starts_with("hdr.bikes.")
+    id.starts_with("hdr.cars.") || id.starts_with("hdr.bikes.") || id.starts_with("hdr.fleet.")
 }
 
 // Convert the catalog's existing group headers into links. Append only after
@@ -45,7 +45,16 @@ fn group_vehicles(pages: &mut Vec<Page>, index: usize) {
         }
         let mut models = Vec::new();
         while let Some(row) = rows.next_if(|i| !i.header) {
+            let digger = row.id == "model.digger";
             models.push(row);
+            if digger {
+                models.push(Item::new(
+                    "variant.digger_claw",
+                    "B3000 Claw",
+                    "生成新的 B3000，等候確認夾爪後再上車",
+                    Kind::Action,
+                ).new_test());
+            }
         }
         if models.is_empty() {
             continue;
@@ -203,6 +212,7 @@ pub fn arrange(mut p: Vec<Page>, live: &Live) -> Vec<Page> {
     group_vehicles(&mut p, spawn_index);
     group_vehicles(&mut p, 6);
     p[spawn_index].items.sort_by_key(|row| row.id != "hdr.cars.exotic");
+    crate::fleet::append(&mut p);
     live.order.apply(&mut p);
     p
 }
@@ -358,10 +368,16 @@ pub(crate) fn label(id: Id, old: Id) -> Id {
         "custom.wheels" => "輪圈",
         "hdr.custom.cosmetics" => "外觀",
         "hdr.cars.yours" => "擁有的載具",
-        "more.weapons_basic" => "基礎組合",
-        "more.weapons_gunslinger" => "槍手組合",
-        "more.weapons_heavy" => "重型組合",
-        "more.weapons_stealth" => "潛行組合",
+        "more.weapons_basic" => "06 基礎組合",
+        "more.weapons_gunslinger" => "06 槍手組合",
+        "more.weapons_heavy" => "06 重型組合",
+        "more.weapons_stealth" => "06 潛行組合",
         _ => old,
     }
 }
+
+// Glyphs for asynchronous B3000 status messages in the menu font atlas.
+const _: &str = "少看稍符缺試識辨逾";
+
+// Utility vehicle notifications rendered by the trainer.
+const _: &str = "仍求當落要";

@@ -226,6 +226,7 @@ pub fn start() {
 
 /// The menu, its backend and the fonts at the scale painted last.
 pub struct App {
+    weapons_added: bool,
     pub menu: Menu,
     pub backend: Leonida,
     live: crate::live::Live,
@@ -254,6 +255,7 @@ impl App {
         );
         let pages = crate::desk::arrange(pages, &live);
         App {
+            weapons_added: false,
             menu: Menu::new(pages, VISIBLE),
             live,
             backend: Leonida::new(Box::new(Player::default())),
@@ -306,6 +308,9 @@ impl App {
         }
         match hit(x, y) {
             Some(Hit::Nav(n)) => self.menu.jump_to(n),
+            Some(Hit::Destination(floor)) => self.menu.weapon_results()
+                && self.handle(if floor { Input::Right } else { Input::Left }),
+            Some(Hit::Back) if self.menu.weapon_results() => self.handle(Input::Escape),
             Some(Hit::Back) => self.handle(Input::Back),
             Some(Hit::Close) => self.handle(Input::Toggle),
             Some(Hit::Up) => self.menu.scroll_page(false),
@@ -474,6 +479,10 @@ impl App {
 
     /// A new picture if the view, the scale, or an animation clock changed since the last.
     pub fn repaint(&mut self, scale: f32) -> Option<Layers> {
+        if !self.weapons_added && let Some(rows) = crate::weapons07::extra() {
+            self.menu.extend_weapons(rows, &self.live.order);
+            self.weapons_added = true;
+        }
         if let Some((line, warns)) = crate::knobs::take_notice() {
             self.menu.show(line, warns);
         }
@@ -485,7 +494,7 @@ impl App {
         let fit_height = if self.live.click() {
             602.0
         } else {
-            242.0 + 43.0 * view.rows.len() as f32
+            crate::paint::panel::list_height(&view) as f32
         };
         let scale = scale.min(
             ((h - 30.0) / (fit_height + if view.preview.is_some() { 184.0 } else { 0.0 }))
@@ -746,8 +755,31 @@ fn run() {
                 changed |=
                     app.click_at((x as f32 / z).round() as i32, (y as f32 / z).round() as i32);
             }
-            let presses = keys.step(held, now);
+            let mut presses = keys.step(held, now);
             let sort_edge = physical == Some(Input::Sort) || presses.contains(&Input::Sort);
+            // The final letter and Enter (or a physical arrow and Enter) can arrive
+            // in one poll. Apply the query and destination before activating a row.
+            let weapon_typing = was_editing && app.menu.searching() && app.menu.page().title == "武器";
+            if weapon_typing && focused && !sort_edge {
+                for input in typable_pressed(&mut typed, now) {
+                    changed |= app.handle(input);
+                }
+            }
+            let mut physical = physical;
+            if app.menu.weapon_results() && !sort_edge && !presses.contains(&Input::Toggle) {
+                if let Some(key @ (Input::TabPrev | Input::TabNext)) = physical {
+                    presses.push(key);
+                    physical = None;
+                }
+                if presses.contains(&Input::Select) || physical == Some(Input::Select) {
+                    presses.retain(|k| *k != Input::Select);
+                    if physical == Some(Input::Select) { physical = None; }
+                    if !presses.contains(&Input::Escape) && !presses.contains(&Input::Back)
+                        && physical != Some(Input::Back) && click.is_none() {
+                        presses.push(Input::Select);
+                    }
+                }
+            }
             for input in presses {
                 if app.live.capturing() {
                     break;
@@ -766,7 +798,7 @@ fn run() {
             if let Some(input) = keys.release_rb(pad) {
                 changed |= app.handle(input);
             }
-            if focused && app.menu.searching() {
+            if focused && app.menu.searching() && !weapon_typing {
                 for input in typable_pressed(&mut typed, now) {
                     if was_editing { changed |= app.handle(input); }
                 }
@@ -859,6 +891,61 @@ fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn weapons07_app_dispatches_one_keyboard_or_click_action() {
+        use crate::input::{VK_RETURN, VK_SLASH, typable};
+        use crate::model::{Id, Value};
+        #[derive(Clone, Default)]
+        struct Sink(Arc<Mutex<Vec<(Id, Value)>>>);
+        impl crate::actions::GameActions for Sink {
+            fn value(&self, _: Id) -> Value { Value::None }
+            fn available(&self, _: Id) -> Result<(), String> { Ok(()) }
+            fn apply(&mut self, id: Id, v: Value) -> Result<Option<String>, String> {
+                self.0.lock().unwrap().push((id, v));
+                Ok(Some("已送出".into()))
+            }
+        }
+        let _one = knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = App::new(Box::new(crate::font::Dots));
+        let sink = Sink::default();
+        app.backend = Leonida::new(Box::new(sink.clone()));
+        app.menu.extend_weapons(&crate::weapons07::rows(&[crate::weapons07::SHOCKER]), &app.live.order);
+        let mut keys = Keys::default();
+        let mut press = |app: &mut App, vk| {
+            let now = Instant::now();
+            let held = Held::of_keys(app.live.menu_key(vk));
+            for k in keys.step(held, now) { app.handle(k); }
+            if app.menu.searching() && let Some(c) = typable(vk) { app.handle(Input::Type(c)); }
+            assert!(keys.step(held, now + Duration::from_secs(1)).is_empty());
+            keys.step(Held::default(), now);
+        };
+        press(&mut app, crate::input::VK_F4);
+        assert!(app.menu.jump_to(4));
+        let dir = std::env::temp_dir().join(format!("ghst-ui07-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        app.live.path = Some(dir.join("keys.ini"));
+        for click in [false, true] {
+            if app.live.click() != click { app.live.style().unwrap(); }
+            for vk in [VK_SLASH, b'S', b'T', b'U', b'N'] { press(&mut app, vk); }
+            assert_eq!(app.menu.selected().unwrap().id, "weapon.f591e1d5");
+            assert!(sink.0.lock().unwrap().is_empty());
+            if click {
+                assert!(app.click_at(638, 515));
+                assert_eq!(sink.0.lock().unwrap().pop(), Some(("weapons.pickup", Value::Bool(true))));
+                assert!(app.click_at(265, 137));
+            } else {
+                press(&mut app, VK_RETURN);
+            }
+            assert_eq!(*sink.0.lock().unwrap(), [("weapon.f591e1d5", Value::None)]);
+            assert_eq!(app.menu.view(&app.backend).footer, "已送出");
+            sink.0.lock().unwrap().clear();
+            press(&mut app, 0x1B);
+        }
+        std::fs::remove_file(dir.join("keys.ini")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[cfg(windows)]
     #[test]

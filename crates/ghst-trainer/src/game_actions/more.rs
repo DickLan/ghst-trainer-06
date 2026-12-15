@@ -17,7 +17,7 @@ use leonida_menu::model::Value;
 use leonida_menu::tree::{ATTRIBUTE_LABELS, GRAVITY_LABELS, POPULATION_LABELS, WEAPON_SETS};
 
 use super::nat::{self, N, f, out_f, out_i, out_v3, v3};
-use super::{Game, joaat};
+use super::Game;
 use crate::log::line as log;
 
 /// An entity reference: two slots.
@@ -276,7 +276,7 @@ pub fn natives(m: M) -> Vec<N> {
             N::SET_ENTITY_HEALTH,
         ]),
         M::Vitals => p(&[N::VI_GET_PED_VITAL_MAX, N::VI_SET_PED_VITAL]),
-        M::WeaponSet(_) => p(&[N::GIVE_WEAPON_COLLECTION_TO_PED]),
+        M::WeaponSet(_) => p(&[]),
         M::FixTyres => v(&[N::SET_VEHICLE_TYRE_FIXED]),
         M::Tyres => v(&[N::SET_VEHICLE_TYRES_CAN_BURST]),
         M::AutoRepair => v(&[
@@ -379,6 +379,9 @@ pub fn missing_of(game: &Game, list: &[N]) -> Option<String> {
 }
 
 pub fn missing(game: &Game, m: M) -> Option<String> {
+    if matches!(m, M::WeaponSet(_)) {
+        return super::viper::missing(game,super::viper::Feat::Loadout);
+    }
     missing_of(game, &natives(m))
 }
 
@@ -1067,21 +1070,8 @@ impl Game {
                     }
                     Ok(format!("vitals filled: {}", filled.join(", ")))
                 }
-                M::WeaponSet(i) => {
-                    let me = self.ped_h()?;
-                    let (_, label, name) = WEAPON_SETS[i.min(WEAPON_SETS.len() - 1)];
-                    // ViceMenu menu.cpp:458: (ped, joaat(collection), joaat("loadout")).
-                    self.call(
-                        N::GIVE_WEAPON_COLLECTION_TO_PED,
-                        &[
-                            me[0],
-                            me[1],
-                            u64::from(joaat(name)),
-                            u64::from(joaat("loadout")),
-                        ],
-                    )?;
-                    Ok(format!("{label} asked of the game ({name})"))
-                }
+                M::WeaponSet(i) => super::weapons07::start(self,
+                    super::weapons07::preset(i)?, matches!(value,Value::Bool(true))),
                 M::FixTyres => {
                     let (_, v) = self.need_vehicle()?;
                     for t in 0..8u64 {

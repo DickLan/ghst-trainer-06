@@ -45,8 +45,6 @@ const MODIFY_VEHICLE_TOP_SPEED: u64 = 0x8B35_3295_CA52_6C73;
 const SET_VEHICLE_DIRT_LEVEL: u64 = super::nat::N::SET_VEHICLE_DIRT_LEVEL.hash;
 const GET_ENTITY_HEADING: u64 = 0x91D0_AAF8_3DCF_226A;
 pub(super) const SET_ENTITY_HEADING: u64 = 0xBA3B_9AE4_30D4_63F9;
-const SET_CURRENT_PED_WEAPON: u64 = 0xAB68_83F3_5209_6D4D;
-const DROP_PED_WEAPON: u64 = 0x1ACC_EB7B_C3D6_19F5;
 
 // VIper's trainer's numbers.
 pub const FAST_RUN: f32 = 1.5;
@@ -295,7 +293,7 @@ pub fn route(f: Feat) -> Need {
         ),
         Feat::Slow => need(&[], &[E::TimeScaleSet], &[]),
         Feat::Weapon(_) | Feat::Loadout => need(
-            &[],
+            super::weapons07::REQUIRED,
             &[
                 E::ItemDefFind,
                 E::ItemDefRegistry,
@@ -690,19 +688,9 @@ impl Game {
                     set(if on { SLOW } else { 1.0 }.clamp(0.05, 1.0));
                     Ok(format!("slow motion {state}"))
                 }
-                Feat::Weapon(hash) => self.give_weapon(hash, config().ammo),
-                Feat::Loadout => {
-                    let c = config();
-                    let lines: Vec<String> = c
-                        .weapons
-                        .iter()
-                        .map(|&h| {
-                            self.give_weapon(h, c.ammo)
-                                .unwrap_or_else(|why| format!("{h:#010x}: {why}"))
-                        })
-                        .collect();
-                    Ok(format!("loadout: {}", lines.join("; ")))
-                }
+                // For one-shot weapon actions the boolean captures the destination at click time.
+                Feat::Weapon(hash) => super::weapons07::start(self,&[hash],on),
+                Feat::Loadout => super::weapons07::start(self,&config().weapons,on),
             }
         }
     }
@@ -775,88 +763,6 @@ impl Game {
                 _ => Err("no fallback".into()),
             }
         }
-    }
-
-    /// Gives the player a weapon item with `ammo` rounds, as pickups do (VIper's `add_weapon_item`).
-    ///
-    /// # Safety
-    /// On the title's thread, from the deferred call.
-    unsafe fn give_weapon(&self, hash: u32, ammo: u32) -> Result<String, String> {
-        let ped = self.ped().ok_or("there is no player")?;
-        // SAFETY: the title's functions at sites checked by their bytes, with VIper's arguments.
-        unsafe {
-            let registry = mem::read_u64(self.eng(Engine::ItemDefRegistry)?).unwrap_or(0) as usize;
-            if registry == 0 {
-                return Err("the item registry is not loaded".into());
-            }
-            let find: unsafe extern "win64" fn(usize, u32) -> usize =
-                std::mem::transmute(self.eng(Engine::ItemDefFind)?);
-            let rec = find(registry, hash);
-            if rec == 0 || read_u32(rec + eng::ITEMDEF_REC_TYPE) != Some(eng::ITEM_TYPE_WEAPON) {
-                return Err(format!("the game has no weapon {hash:#010x}"));
-            }
-            let id = read_u32(ped + eng::ENTITY_ID).ok_or("the player's id does not read")?;
-            let get: unsafe extern "win64" fn(u32) -> usize =
-                std::mem::transmute(self.eng(Engine::InventoryGet)?);
-            let inventory = get(id);
-            if inventory == 0 {
-                return Err("the player has no inventory".into());
-            }
-            #[repr(C, align(16))]
-            struct Request([u8; inv::GIVE_REQ_SIZE]);
-            #[repr(C, align(16))]
-            struct Callback([u8; inv::CALLBACK_SIZE]);
-            let mut req = Request([0; inv::GIVE_REQ_SIZE]);
-            let mut put = |at: usize, v: u32| req.0[at..at + 4].copy_from_slice(&v.to_le_bytes());
-            put(inv::GIVE_WEAPON_HASH, hash);
-            put(inv::GIVE_REASON, inv::REASON_PICKUP);
-            put(inv::GIVE_AMMO, ammo.min(i32::MAX as u32));
-            put(inv::GIVE_SLOT_HINT, inv::SLOT_NONE);
-            let mut cb = Callback([0; inv::CALLBACK_SIZE]);
-            let mut txn = 0u32;
-            let add: unsafe extern "win64" fn(usize, *mut u32, *const u8, *const u8) =
-                std::mem::transmute(self.eng(Engine::InvAddWeapon)?);
-            add(
-                inventory + inv::QUERY,
-                &mut txn,
-                req.0.as_ptr(),
-                cb.0.as_mut_ptr(),
-            );
-            if txn == 0 {
-                return Err(format!(
-                    "the inventory did not take {hash:#010x} (already carried, or no slot)"
-                ));
-            }
-            let given = format!("weapon {hash:#010x} with {ammo} rounds");
-            if leonida_menu::config::weapon_pickups() {
-                return self.drop_as_pickup(hash, given);
-            }
-            Ok(given)
-        }
-    }
-
-    /// Draws `hash` and drops it, so it becomes a pickup at the player's feet.
-    ///
-    /// # Safety
-    /// On the title's thread, from the deferred call, after the weapon was added to the inventory.
-    unsafe fn drop_as_pickup(&self, hash: u32, given: String) -> Result<String, String> {
-        // SAFETY: forwarded from this function's contract.
-        let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
-        if me[0] == 0 && me[1] == 0 {
-            return Err(format!(
-                "{given}, but it was not dropped: there is no player"
-            ));
-        }
-        unsafe {
-            self.native(
-                SET_CURRENT_PED_WEAPON,
-                &[me[0], me[1], u64::from(hash), 1, 0, 0, 0, 0],
-            )
-        }
-        .map_err(|why| format!("{given}, but it was not equipped to drop ({why})"))?;
-        unsafe { self.native(DROP_PED_WEAPON, &[me[0], me[1], 0, 0]) }
-            .map_err(|why| format!("{given}, but it was not dropped ({why})"))?;
-        Ok(format!("{given}; dropped as a pickup at your feet"))
     }
 
     /// Gives again the toggles that are on (a new ped after a death or a switch, another vehicle).

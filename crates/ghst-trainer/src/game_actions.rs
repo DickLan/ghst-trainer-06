@@ -56,6 +56,9 @@ use crate::mem;
 use crate::place;
 
 mod character_swap;
+mod b3000;
+mod jobs;
+use leonida_menu::fleet::Row as FleetRow;
 mod fixes;
 mod god;
 mod ground;
@@ -67,6 +70,7 @@ mod tpveh;
 mod squad;
 mod travel;
 mod viper;
+mod weapons07;
 mod viper_port;
 pub use viper::configure;
 
@@ -107,6 +111,8 @@ pub enum Request {
     /// A vehicle of this model key ([`model_key`]) made by the title's vehicle spawn, as its vehicle cheats make
     /// theirs (ahead of the player; the vehicle the spawn made before goes, as with the cheats).
     Spawn(u64),
+    /// GHST 06 R3: the model and this one-shot attachment stay together through the hold.
+    SpawnVariant(u64, &'static FleetRow),
     /// The player's ped invincible or not: SET_ENTITY_INVINCIBLE on PLAYER_PED_ID's reference ([`natives`]).
     God(bool),
     /// Direct jump via the occupied vehicle or the player on foot.
@@ -127,7 +133,7 @@ pub enum Request {
     /// Health and armour filled: natives first, the title's cheat after ([`fixes`]).
     Heal,
     /// The vehicle whose model was asked for and held: spawned now ([`Request::Spawn`]).
-    SpawnHeld(u64),
+    SpawnHeld(u64, Option<&'static FleetRow>),
     /// Player > Money: so much story money ([`risky`]); off unless the ini allows it.
     Money(u32),
     /// Player > Clear wanted level and heat: worldsmith by worldsmithh's heat clear ([`heat`]).
@@ -191,16 +197,16 @@ static WORLD_AT: AtomicU64 = AtomicU64::new(0);
 const WORLD_EVERY: u64 = 15;
 static CLOCK_SYNC: AtomicBool = AtomicBool::new(false);
 /// A vehicle whose model was asked for, and when: spawned once [`SPAWN_HOLD`] has passed.
-static SPAWN_HELD: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+static SPAWN_HELD: Mutex<Option<(u64, Option<&'static FleetRow>, Instant)>> = Mutex::new(None);
 const SPAWN_HOLD: Duration = Duration::from_millis(2000);
 
 /// The held vehicle, once its hold has passed.
-fn spawn_held_due() -> Option<u64> {
+fn spawn_held_due() -> Option<(u64, Option<&'static FleetRow>)> {
     let mut held = SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner());
-    let (key, at) = (*held)?;
+    let (key, spec, at) = (*held)?;
     (at.elapsed() >= SPAWN_HOLD).then(|| {
         *held = None;
-        key
+        (key, spec)
     })
 }
 
@@ -641,6 +647,18 @@ impl Game {
     /// On the title's thread, from the deferred call.
     unsafe fn perform(&self, request: &Request, frame: u64) -> Result<String, String> {
         let missing = "the title's code for it was not found";
+        if let Request::Spawn(_) | Request::SpawnVariant(_, _) = request {
+            let special = matches!(request, Request::SpawnVariant(_, _));
+            if ground::variant_waiting() || b3000::busy() || jobs::busy() ||
+                SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|(_, pending, _)| pending.is_some() || special)
+                || (special && ground::spawn_waiting())
+            {
+                return Err("請等這次載具生成完成".into());
+            }
+            if let Request::SpawnVariant(key, row) = *request {
+                jobs::ready(self, key, row)?;
+            }
+        }
         match *request {
             Request::Cheat(number) => {
                 if number >= places::CHEATS {
@@ -767,19 +785,25 @@ impl Game {
                 unsafe { clear() };
                 Ok("weather runs again".into())
             }
-            Request::Spawn(key) if self.natives.find(nat::N::REQUEST_MODEL.hash).is_some() => {
+            Request::Spawn(key) | Request::SpawnVariant(key, _) if self.natives.find(nat::N::REQUEST_MODEL.hash).is_some() => {
                 // v0.3.1 spawned at once and a model not yet in memory gave nothing. The model is asked for first
                 // (REQUEST_MODEL with the 64-bit key, as MandyMenu does: `src/spawn.rs:536-552`, GPL-3.0) and held
                 // for SPAWN_HOLD before the spawn; HAS_MODEL_LOADED is not polled (MandyMenu: it faults off a script).
                 // SAFETY: forwarded from this function's contract; REQUEST_MODEL takes the key and a flag.
                 unsafe { self.call(nat::N::REQUEST_MODEL, &[key, 1]) }?;
-                *SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, Instant::now()));
+                let spec = jobs::requested(request);
+                *SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, spec, Instant::now()));
                 Ok(format!(
                     "vehicle {key:#018x}: model asked for, spawned in {} ms (model hold)",
                     SPAWN_HOLD.as_millis()
                 ))
             }
-            Request::Spawn(key) | Request::SpawnHeld(key) => {
+            Request::Spawn(key) | Request::SpawnVariant(key, _) | Request::SpawnHeld(key, _) => {
+                let spec = jobs::requested(request);
+                if let Some(row) = spec {
+                    jobs::ready(self, key, row)?;
+                    log(&format!("Fleet07 {}: spawning {}", row.id, row.model));
+                }
                 let ped = self.ped().ok_or("no player")?;
                 let spawn = self.spawn_function()?;
                 let call: unsafe extern "win64" fn(u64) =
@@ -810,7 +834,7 @@ impl Game {
                     },
                     (Class::Aircraft { .. }, _) => None,
                 };
-                let ground = match (self.watch_spawn(key, frame, water), water) {
+                let ground = match (self.watch_spawn(key, frame, water, spec), water) {
                     (Ok(()), Some([x, y, h])) => format!(
                         "it is set on the water at ({x:.1}, {y:.1}, {h:.1}) when it shows up"
                     ),
@@ -820,6 +844,7 @@ impl Game {
                             "Boat not spawned: it could not be moved onto the water ({why})."
                         ));
                     }
+                    (Err(why), None) if spec.is_some() => return Err(format!("無法確認新車，已取消 {why}")),
                     (Err(why), None) => format!("it is left where the game puts it: {why}"),
                 };
                 // SAFETY: what the title's vehicle cheats do on this thread: the spawn with a model's key.
@@ -1045,7 +1070,7 @@ impl Game {
                     log(&format!("update {frame}: {request:?} not done: {why}"));
                     if matches!(
                         request,
-                        Request::Spawn(_)
+                        Request::Spawn(_) | Request::SpawnVariant(_, _)
                             | Request::Character(_)
                             | Request::More(..)
                             | Request::Port(..)
@@ -1055,7 +1080,7 @@ impl Game {
                             | Request::MoneyStatus
                             | Request::TeleportVehicle
                             | Request::Teleport { .. }
-                    ) || viper::is_waypoint(&request)
+                    ) || viper::is_waypoint(&request) || matches!(request, Request::Viper(viper::Feat::Weapon(_) | viper::Feat::Loadout, _))
                     {
                         knobs::notify(why, true);
                     }
@@ -1077,9 +1102,9 @@ impl Game {
                 }
             }
         }
-        if let Some(key) = spawn_held_due() {
+        if let Some((key, spec)) = spawn_held_due() {
             // SAFETY: forwarded from this function's contract.
-            match unsafe { self.perform(&Request::SpawnHeld(key), frame) } {
+            match unsafe { self.perform(&Request::SpawnHeld(key, spec), frame) } {
                 Ok(line) => log(&format!("update {frame}: {line}")),
                 Err(why) => {
                     log(&format!("update {frame}: held spawn not done: {why}"));
@@ -1109,6 +1134,10 @@ impl Game {
                 log(&format!("update {frame}: god mode kept up: {why}"));
             }
         }
+        if weapons07::due(frame) {
+            // SAFETY: all catalogue and inventory reads run on the deferred game thread.
+            unsafe { weapons07::tick(self, frame) };
+        }
         if viper::keep_due(frame) {
             // SAFETY: forwarded from this function's contract.
             unsafe { self.keep_up(frame) };
@@ -1125,6 +1154,14 @@ impl Game {
                 self.keep_landing(frame);
                 self.keep_spawn(frame);
             }
+        }
+        if jobs::busy() {
+            // SAFETY: on this game update, after the unique new vehicle is known.
+            unsafe { jobs::tick(self) };
+        }
+        if b3000::busy() {
+            // SAFETY: still on the same deferred game update.
+            unsafe { b3000::tick(self) };
         }
         if CLOCK_SYNC.load(Ordering::Relaxed) && self.sites.has(CLOCK_SITES) {
             let (hour, minute, second) = local_time();
@@ -1161,10 +1198,11 @@ fn work_waits(frame: u64) -> bool {
         || more::every_frame()
         || risky::busy()
         || SPAWN_HELD.lock().is_ok_and(|h| h.is_some())
+        || weapons07::due(frame)
         || viper::keep_due(frame)
         || viper_port::keep_due(frame)
         || viper_port::busy()
-        || ground::busy() || character_swap::busy()
+        || ground::busy() || b3000::busy() || jobs::busy() || character_swap::busy()
 }
 
 /// How many of the title's updates apart god mode is given to the player again while it is on.
@@ -1301,7 +1339,7 @@ fn since_attach() -> u64 {
 
 /// Whether `id` is a menu item the game actions answer for.
 fn ours(id: &str) -> bool {
-    id.starts_with(MODEL_PREFIX)
+    jobs::lookup(id).is_some() || id.starts_with(MODEL_PREFIX)
         || id.starts_with("ped.")
         || id.starts_with("swap.")
         || id == "weapons.pickup"
@@ -1385,6 +1423,9 @@ fn available(id: &str) -> Option<Result<(), String>> {
                     "Not in this executable: the title's natives for it were not found.".to_owned()
                 })
         }),
+        id if jobs::lookup(id).is_some() => { let row=jobs::lookup(id)?; game.ready(&[Site::CheatTable, Site::PlayerPed], true)
+            .and_then(|()| game.spawn_function().map(|_| ()))
+            .and_then(|()| jobs::ready(game, model_key(row.model), row)) },
         id if id.starts_with(MODEL_PREFIX) => game
             .ready(&[Site::CheatTable, Site::PlayerPed], true)
             .and_then(|()| game.spawn_function().map(|_| ())),
@@ -1467,6 +1508,11 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
     };
     if let Some(feat) = viper::feat(id) {
         return Some(viper::ask(feat, value).map(|on| {
+            if matches!(feat, viper::Feat::Weapon(_) | viper::Feat::Loadout) {
+                let floor=leonida_menu::config::weapon_pickups();
+                ask(Request::Viper(feat, floor));
+                return Some(if floor {"地面　等待裝備與掉落確認"} else {"隨身　等待角色裝備確認"}.into());
+            }
             ask(Request::Viper(feat, on));
             let state = match value {
                 Value::Bool(true) => " on",
@@ -1487,6 +1533,10 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
     }
     if let Some(m) = more::feat(id) {
         return Some(more::ask(m, value).map(|_| {
+            if matches!(m,more::M::WeaponSet(_)) {
+                ask(Request::More(m,Value::Bool(leonida_menu::config::weapon_pickups())));
+                return Some("依序處理裝備組合".into());
+            }
             ask(Request::More(m, value));
             let state = match value {
                 Value::Bool(true) => " on",
@@ -1543,6 +1593,10 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                 format!("Asked for {label} ({hour}:00)."),
             )
         }
+        (id, _) if jobs::lookup(id).is_some() => {
+            let row=jobs::lookup(id)?;
+            asked(jobs::request(row),format!("{} 生成中，請稍候再上車", row.title))
+        },
         (id, _) if id.starts_with(MODEL_PREFIX) => {
             let name = &id[MODEL_PREFIX.len()..];
             asked(
@@ -1551,27 +1605,8 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             )
         }
         ("weapons.pickup", Value::Bool(on)) => leonida_menu::config::set_weapon_pickups(on)
-            .map(|()| {
-                Some(format!(
-                    "Weapons will be {}.",
-                    if on {
-                        "dropped as pickups at your feet"
-                    } else {
-                        "given into your inventory"
-                    }
-                ))
-            })
-            .map_err(|why| format!("The setting was changed for this session only: {why}"))
-            .or_else(|why| {
-                Ok(Some(format!(
-                    "Weapons will be {} ({why}).",
-                    if on {
-                        "dropped as pickups"
-                    } else {
-                        "given to you"
-                    }
-                )))
-            }),
+            .map(|()| Some(if on {"給予位置　地面"} else {"給予位置　隨身"}.into()))
+            .or_else(|why| Ok(Some(format!("已切換，設定儲存失敗 {why}")))),
         ("swap.lead", _) => asked(
             Request::Character(character_swap::Swap::Lead),
             "Asked to switch to the other lead (Jason or Lucia).".into(),

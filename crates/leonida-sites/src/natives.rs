@@ -310,9 +310,30 @@ mod tests {
             .expect("an unwind table");
         let natives = scan(&code, &functions_of(pdata));
         assert!(natives.len() > 6000, "{} natives", natives.len());
+        // Weapons07: original 1.0.2.1 registration table, without running the game.
+        for (name, hash) in [
+            ("valid",0xA30CCB4C6C838EE9),("carried",0x2BD74AAD0D65E791),
+            ("owned",0x770BD74372134FD0),("select",0xAB6883F352096D4D),
+            ("hand",0x465FE2ABC5781BB4),("drop",0x1AFD2C98310B39A2),
+            ("exists",0xD1F0E9882BD42914),("group",0xAE6600DA1235EB35),
+            ("ammo_type",0xCD94608B80152C74),("max",0x85DF36CC23E9EDD3),
+            ("ammo",0xEE189281A02E1E0F),
+        ] {
+            let rva=natives.find(hash);
+            eprintln!("WEAP07 {name}: {rva:x?}");
+            assert!(rva.is_some(),"{name}");
+        }
         // PLAYER_PED_ID and SET_ENTITY_INVINCIBLE (modpapi/scripthook-vi's native database).
         for hash in [0x6471_F11F_F69D_8A77, 0x3BD9_0347_5A3C_78C9] {
             assert!(natives.find(hash).is_some(), "{hash:#x}");
         }
+        // Offline B3000 test: slot lookup, fitting, readback, removal, factory spec and existence.
+        for hash in [
+            0xAC7E_989C_A030_3B7A, 0xF8D9_720A_B963_3C40, 0x5F92_5840_40AF_FA8B,
+            0xBAF4_5734_DD93_7C4E, 0x6641_A3E9_5C5A_9BCF, 0xD1F0_E988_2BD4_2914,
+        ] {
+            assert!(natives.find(hash).is_some(), "B3000 {hash:#x}");
+        }
+        eprintln!("B3000: all six required and optional vehicle operations found");
     }
 }

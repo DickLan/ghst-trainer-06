@@ -86,27 +86,9 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
         let mut metrics: TEXTMETRICW = std::mem::zeroed();
         GetTextMetricsW(dc, &mut metrics);
         let mut glyphs = Vec::with_capacity(95);
-        // Only cache code points used by this local menu, once per font size.
-        static LETTERS: std::sync::OnceLock<Vec<char>> = std::sync::OnceLock::new();
-        let letters = LETTERS.get_or_init(|| {
-            concat!(
-                // Notices issued by the game-thread travel code in the trainer crate.
-                "乘車狀態尚未確認，已暫停移動，請等坐穩後再試找不到目前角色座位與載具不一致，已取消道路傳送落點地形尚未載入，已停止自動落地傳送中止已要求傳送人物與當前載具到",
-                // Squad status, loading and failure notices come from the game thread.
-                "·→「」一上不中乘人令以伍伴位作供保個候先入再分切列到前加取同名向員器在地坐型外失完定家少尚就已待得態成戲找指按換擊操改攻效敗散新方是時有未本標模正此沒法準滿無版物狀玩理生留的目瞄確移稍空第等管緒編缺置色號行角解試認請變身載近這逾遊重附除隊頁（），：；",
-                include_str!("tree.rs"),
-                include_str!("desk.rs"),
-                include_str!("spawn_zh.rs"),
-                include_str!("live.rs"),
-                include_str!("panel.rs")
-            )
-            .chars()
-            .filter(|c| !c.is_ascii() && (*c as u32) <= 0xffff)
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect()
-        });
-        for c in (32u32..=126).chain(letters.iter().copied().map(u32::from)) {
+        // The build collects all menu labels and trainer notices, including late additions.
+        const LETTERS: &str = include_str!(concat!(env!("OUT_DIR"), "/ui-letters.txt"));
+        for c in (32u32..=126).chain(LETTERS.chars().map(u32::from)) {
             let mut gm: GLYPHMETRICS = std::mem::zeroed();
             let size = GetGlyphOutlineW(
                 dc,
@@ -160,7 +142,7 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
         if glyphs.iter().all(|g| g.alpha.is_empty()) {
             return None;
         }
-        let extra = letters.iter().copied().zip(glyphs.split_off(95)).collect();
+        let extra = LETTERS.chars().zip(glyphs.split_off(95)).collect();
         Some(Atlas {
             glyphs,
             extra,
@@ -173,6 +155,53 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_catalog_labels_have_real_glyphs() {
+        let fonts = crate::paint::Fonts::new(&Gdi, 1.);
+        let all: Vec<_> = crate::weapons07::CANDIDATES
+            .iter()
+            .map(|c| c.hash)
+            .collect();
+        let labels: Vec<_> = crate::weapons07::rows(&all)
+            .iter()
+            .map(|i| crate::spawn_zh::label("武器", i))
+            .collect();
+        let mut missing = std::collections::BTreeSet::new();
+        for label in labels {
+            assert!(!label.contains(['?', '\u{fffd}']), "{label}");
+            for c in label
+                .chars()
+                .filter(|c| !c.is_ascii() && !c.is_whitespace())
+            {
+                for f in [&fonts.body, &fonts.help, &fonts.bold] {
+                    if !f.extra.get(&c).is_some_and(|g| {
+                        !g.alpha.is_empty() && g.alpha != f.glyph('?').unwrap().alpha
+                    }) {
+                        missing.insert(c);
+                    }
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "missing {} glyphs {missing:?}",
+            missing.len()
+        );
+        // Check notices, captions and the rest of the UI in the same font sizes, too.
+        for c in include_str!(concat!(env!("OUT_DIR"), "/ui-letters.txt"))
+            .chars()
+            .filter(|c| !c.is_whitespace())
+        {
+            for f in [&fonts.body, &fonts.help, &fonts.bold] {
+                let g = f.extra.get(&c).unwrap();
+                assert!(
+                    !g.alpha.is_empty() && g.alpha != f.glyph('?').unwrap().alpha,
+                    "non-rendering UI character {c:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn system_fonts_give_glyphs() {
