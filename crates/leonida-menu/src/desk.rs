@@ -34,6 +34,36 @@ pub(crate) fn vehicle_group(id: &str) -> bool {
     id.starts_with("hdr.cars.") || id.starts_with("hdr.bikes.") || id.starts_with("hdr.fleet.")
 }
 
+pub(crate) fn weapon_group(id: &str) -> bool {
+    id.starts_with("hdr.weapon.")
+}
+
+// Retain the catalog ids, including the headers of validated extra rows.
+// Pinned settings stay on the index. Only final rows dispatch game actions.
+pub(crate) fn group_weapons(pages: &mut Vec<Page>, index: usize) {
+    let mut rows = std::mem::take(&mut pages[index].items).into_iter().peekable();
+    while let Some(header) = rows.next() {
+        if !header.header || !weapon_group(header.id) {
+            pages[index].items.push(header);
+            continue;
+        }
+        let mut items = Vec::new();
+        while let Some(row) = rows.next_if(|i| i.id.starts_with(crate::tree::WEAPON_PREFIX)) {
+            items.push(row);
+        }
+        if items.is_empty() { continue; }
+        let title = crate::spawn_zh::weapon_title(header.label);
+        let to = pages.len();
+        pages[index].items.push(link(header.id, header.label, to));
+        pages.push(Page { title, items, tab: false, searchable: true });
+    }
+    // Make categories visible in both layouts before the preset shortcuts.
+    // A saved ordering is applied by the caller after this default layout.
+    pages[index].items.sort_by_key(|i| {
+        if i.id == "weapons.pickup" { 0 } else if weapon_group(i.id) { 1 } else { 2 }
+    });
+}
+
 // Convert the catalog's existing group headers into links. Append only after
 // both root tabs and all fixed pages have their final indices.
 fn group_vehicles(pages: &mut Vec<Page>, index: usize) {
@@ -213,6 +243,17 @@ pub fn arrange(mut p: Vec<Page>, live: &Live) -> Vec<Page> {
     group_vehicles(&mut p, 6);
     p[spawn_index].items.sort_by_key(|row| row.id != "hdr.cars.exotic");
     crate::fleet::append(&mut p);
+    // Keep existing category indices and hotkeys intact.
+    p[1].items.extend([
+        Item::new("fleet08.keep","保留多台載具","關閉後下次叫車只留最新一台，仍保護乘坐和掛接車輛",Kind::Toggle),
+        Item::new("fleet08.limit","載具保留上限","預設 20 台，達上限時換掉最早的空車",Kind::Number {
+            min:1.0, max:20.0, step:1.0, decimals:0, suffix:" 台",
+        }),
+        Item::new("fleet08.clear","清除生成的空車","只清本次叫出的空車，保留有人乘坐或已掛接的車輛",Kind::Action),
+    ]);
+    // Honor within-section order saved by the flat menu before splitting it.
+    live.order.apply(&mut p[4..5]);
+    group_weapons(&mut p, 4);
     live.order.apply(&mut p);
     p
 }

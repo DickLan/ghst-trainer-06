@@ -277,12 +277,12 @@ fn footer_text<'a>(text: &'a str, font: &Atlas, width: i32) -> &'a str {
     let (full, compact, brief) = match text {
         "" | NAVIGATION_HELP => (
             NAVIGATION_HELP,
-            "上下選擇  左右分類  Enter 確認  退格返回  Home 排序",
-            "Enter 確認  退格返回  Home 排序",
+            "上下選擇  左右分類  Enter 確認  Esc 返回  Home 排序",
+            "Enter 確認  Esc 返回  Home 排序",
         ),
         SORT_HELP => (
             SORT_HELP,
-            "− 上移  + 下移  5/6 進入  4 返回  Home 完成",
+            "− 上移  + 下移  5/6 進入  Esc 返回  Home 完成",
             "− 上移  + 下移  Home 完成",
         ),
         _ => return text,
@@ -371,7 +371,7 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
         d.box_at(0, 0, w, 5, 0, BLUE);
         d.word(&f.bold, hint, 23, 34, 150, ACCENT, 0);
         d.word(&f.body, &caption, 188, 34, 442, TEXT, 0);
-        for (x, b, t) in [(642, 108, "快捷鍵"), (755, 94, "返回"), (855, 78, "關閉")] {
+        for (x, b, t) in [(642, 108, "快捷鍵"), (755, 94, "Esc 返回"), (855, 78, "關閉")] {
             d.box_at(x, 14, b, 40, 5, CARD);
             d.word(&f.bold, t, x + b / 2, 34, b - 8, TEXT, 1);
         }
@@ -390,7 +390,9 @@ pub(crate) fn render_at(v: &View, f: &Fonts, click: bool, elapsed_ms: u64) -> (L
                     | (11 | 20, 7)
             );
             let active = active || (v.page == 3 && i == if v.tab == 1 { 6 } else { 0 })
-                || (v.page >= 23 && i == if v.tab == 1 { 6 } else { 1 });
+                || (v.page >= 23 && i == if crate::spawn_zh::weapon_child(&v.caption) {
+                    2
+                } else if v.tab == 1 { 6 } else { 1 });
             if active {
                 d.box_at(12, y + 1, 154, 44, 6, BLUE);
             }

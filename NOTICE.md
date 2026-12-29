@@ -1,12 +1,18 @@
 # Notices and attribution
 
-## GHST Trainer 06 modifications, 2026-12-11 to 2026-12-15
+## GHST Trainer 06 modifications, 2026-12-11 to 2026-12-29
 
 The 06 contributors modified GHST Trainer v0.5.2 for the single-player menu, bilingual catalog, keyboard and pointer controls, vehicle travel and companion management. The modified work is distributed under GPL-3.0-or-later. The file list and dates in [CHANGELOG.md](CHANGELOG.md) identify downstream changes to the upstream files described below. [GHST Trainer source at the base revision](https://github.com/ghstace/ghst-trainer/tree/ce82c570c271ebfc2f510076862f09209f145394)
 
 The Traditional Chinese display labels in `crates/leonida-menu/src/spawn_zh.rs` adapt the upstream catalog and ped-model tables with translated labels, retaining the original names and identifiers. The original database is credited to modpapi's ScriptHook VI NativeDB under CC BY 4.0. Data used for the added companion actions were checked against the ViceHook copy of that database. [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) · [ViceHook database revision](https://github.com/0x000NULL/vicehook/blob/f08ca1ff2276d46d0ee3e2e3700938a856425cbc/data/natives-1794606036.json) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 The companion work also used ACDevkit's Kerosene as a reference for story-mode behavior. The relevant 06 implementation is in `crates/ghst-trainer/src/game_actions/squad.rs`. Its MIT notice is reproduced in [THIRD_PARTY.md](THIRD_PARTY.md). [Kerosene reference revision](https://github.com/ACDevkit/Kerosene/tree/e185d444912bb926d7f6a9d07d6467403c50535e)
+
+### Additional references for 06 R4, 2026-12-29
+
+The 06 contributors adapted the story-mode vehicle queue, protected cleanup, categorized weapon search and menu input handling from the local development builds. The repair and population changes in `more.rs` and `nat.rs` adapt selected behavior from [GHST Trainer v0.5.9](https://github.com/ghstace/ghst-trainer/tree/v0.5.9) under GPL-3.0-or-later. The release retains the v0.5.2 base, the 06 controls and the 06 preset.
+
+The new vehicle checks and repair and density controls use native names and identifiers from the 1.0.2.1 NativeDB credited above (CC BY 4.0). The contributors grouped those identifiers by purpose and added local checks and Traditional Chinese messages. The vehicle retention and weapon category previews in the README were rendered by the R4 menu tests.
 
 ### Additional references for 06 R3, 2026-12-15
 

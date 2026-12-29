@@ -62,6 +62,7 @@ use leonida_menu::fleet::Row as FleetRow;
 mod fixes;
 mod god;
 mod ground;
+mod garage08;
 mod heat;
 mod more;
 mod nat;
@@ -109,8 +110,11 @@ pub enum Request {
     WeatherFreeze,
     WeatherFree,
     /// A vehicle of this model key ([`model_key`]) made by the title's vehicle spawn, as its vehicle cheats make
-    /// theirs (ahead of the player; the vehicle the spawn made before goes, as with the cheats).
+    /// theirs, with each menu completion tracked independently.
     Spawn(u64),
+    OutsideSpawn(u64),
+    OutsideHeld(u64),
+    ClearCars08,
     /// GHST 06 R3: the model and this one-shot attachment stay together through the hold.
     SpawnVariant(u64, &'static FleetRow),
     /// The player's ped invincible or not: SET_ENTITY_INVINCIBLE on PLAYER_PED_ID's reference ([`natives`]).
@@ -197,16 +201,16 @@ static WORLD_AT: AtomicU64 = AtomicU64::new(0);
 const WORLD_EVERY: u64 = 15;
 static CLOCK_SYNC: AtomicBool = AtomicBool::new(false);
 /// A vehicle whose model was asked for, and when: spawned once [`SPAWN_HOLD`] has passed.
-static SPAWN_HELD: Mutex<Option<(u64, Option<&'static FleetRow>, Instant)>> = Mutex::new(None);
+static SPAWN_HELD: Mutex<Option<(u64, Option<&'static FleetRow>, Instant, bool)>> = Mutex::new(None);
 const SPAWN_HOLD: Duration = Duration::from_millis(2000);
 
 /// The held vehicle, once its hold has passed.
-fn spawn_held_due() -> Option<(u64, Option<&'static FleetRow>)> {
+fn spawn_held_due() -> Option<(u64, Option<&'static FleetRow>, bool)> {
     let mut held = SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner());
-    let (key, spec, at) = (*held)?;
+    let (key, spec, at, outside) = (*held)?;
     (at.elapsed() >= SPAWN_HOLD).then(|| {
         *held = None;
-        (key, spec)
+        (key, spec, outside)
     })
 }
 
@@ -647,12 +651,8 @@ impl Game {
     /// On the title's thread, from the deferred call.
     unsafe fn perform(&self, request: &Request, frame: u64) -> Result<String, String> {
         let missing = "the title's code for it was not found";
-        if let Request::Spawn(_) | Request::SpawnVariant(_, _) = request {
-            let special = matches!(request, Request::SpawnVariant(_, _));
-            if ground::variant_waiting() || b3000::busy() || jobs::busy() ||
-                SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|(_, pending, _)| pending.is_some() || special)
-                || (special && ground::spawn_waiting())
-            {
+        if garage_request(request) {
+            if garage_busy() {
                 return Err("請等這次載具生成完成".into());
             }
             if let Request::SpawnVariant(key, row) = *request {
@@ -785,20 +785,22 @@ impl Game {
                 unsafe { clear() };
                 Ok("weather runs again".into())
             }
-            Request::Spawn(key) | Request::SpawnVariant(key, _) if self.natives.find(nat::N::REQUEST_MODEL.hash).is_some() => {
+            Request::ClearCars08 => garage08::clear(self),
+            Request::Spawn(key) | Request::SpawnVariant(key, _) | Request::OutsideSpawn(key) if self.natives.find(nat::N::REQUEST_MODEL.hash).is_some() => {
                 // v0.3.1 spawned at once and a model not yet in memory gave nothing. The model is asked for first
                 // (REQUEST_MODEL with the 64-bit key, as MandyMenu does: `src/spawn.rs:536-552`, GPL-3.0) and held
                 // for SPAWN_HOLD before the spawn; HAS_MODEL_LOADED is not polled (MandyMenu: it faults off a script).
                 // SAFETY: forwarded from this function's contract; REQUEST_MODEL takes the key and a flag.
                 unsafe { self.call(nat::N::REQUEST_MODEL, &[key, 1]) }?;
                 let spec = jobs::requested(request);
-                *SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, spec, Instant::now()));
+                *SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, spec, Instant::now(), matches!(request, Request::OutsideSpawn(_))));
                 Ok(format!(
                     "vehicle {key:#018x}: model asked for, spawned in {} ms (model hold)",
                     SPAWN_HOLD.as_millis()
                 ))
             }
-            Request::Spawn(key) | Request::SpawnVariant(key, _) | Request::SpawnHeld(key, _) => {
+            Request::Spawn(key) | Request::SpawnVariant(key, _) | Request::SpawnHeld(key, _)
+                | Request::OutsideSpawn(key) | Request::OutsideHeld(key) => {
                 let spec = jobs::requested(request);
                 if let Some(row) = spec {
                     jobs::ready(self, key, row)?;
@@ -834,7 +836,13 @@ impl Game {
                     },
                     (Class::Aircraft { .. }, _) => None,
                 };
-                let ground = match (self.watch_spawn(key, frame, water, spec), water) {
+                // Only menu completions may enter this session's garage.
+                let ticket = if matches!(request, Request::OutsideSpawn(_) | Request::OutsideHeld(_)) {
+                    None
+                } else {
+                    Some(garage08::prepare(self, spawn)?)
+                };
+                let ground = match (self.watch_spawn(key, frame, water, spec, ticket), water) {
                     (Ok(()), Some([x, y, h])) => format!(
                         "it is set on the water at ({x:.1}, {y:.1}, {h:.1}) when it shows up"
                     ),
@@ -844,10 +852,14 @@ impl Game {
                             "Boat not spawned: it could not be moved onto the water ({why})."
                         ));
                     }
-                    (Err(why), None) if spec.is_some() => return Err(format!("無法確認新車，已取消 {why}")),
+                    (Err(why), None) if spec.is_some() || ticket.is_some() => return Err(format!("無法確認新車，已取消 {why}")),
                     (Err(why), None) => format!("it is left where the game puts it: {why}"),
                 };
                 // SAFETY: what the title's vehicle cheats do on this thread: the spawn with a model's key.
+                if ticket.is_some_and(|t| !t.empty()) {
+                    ground::abort_spawn();
+                    return Err("叫車狀態變更，已取消以保護其他車輛".into());
+                }
                 unsafe { call(key) };
                 Ok(format!(
                     "vehicle {key:#018x} asked of the title's spawn (+{:#x}); {ground}",
@@ -1057,12 +1069,20 @@ impl Game {
             .unwrap_or_else(|e| e.into_inner())
             .drain(..)
             .collect();
+        // Keep rapid A/B and B/B requests FIFO through model loading,
+        // vehicle completion and any pending utility attachment job.
+        let mut waiting = VecDeque::new();
         for request in asked {
+            if garage_request(&request) && (garage_busy() || !waiting.is_empty()) {
+                if waiting.len() < garage08::MAX { waiting.push_back(request); }
+                else { knobs::notify("叫車排隊已滿", true); }
+                continue;
+            }
             // SAFETY: forwarded from this function's contract.
             match unsafe { self.perform(&request, frame) } {
                 Ok(line) => {
                     log(&format!("update {frame}: {line}"));
-                    if matches!(request, Request::Heal | Request::Wanted(_) | Request::Port(viper_port::Extra::Squad(_), _)) {
+                    if matches!(request, Request::Heal | Request::Wanted(_) | Request::ClearCars08 | Request::Port(viper_port::Extra::Squad(_), _)) {
                         knobs::notify(line, false);
                     }
                 }
@@ -1070,7 +1090,7 @@ impl Game {
                     log(&format!("update {frame}: {request:?} not done: {why}"));
                     if matches!(
                         request,
-                        Request::Spawn(_) | Request::SpawnVariant(_, _)
+                        Request::Spawn(_) | Request::SpawnVariant(_, _) | Request::OutsideSpawn(_) | Request::ClearCars08
                             | Request::Character(_)
                             | Request::More(..)
                             | Request::Port(..)
@@ -1087,6 +1107,11 @@ impl Game {
                 }
             }
         }
+        if !waiting.is_empty() {
+            let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+            waiting.append(&mut *queue);
+            *queue = waiting;
+        }
         let never = NEVER_WANTED.load(Ordering::Relaxed);
         // SAFETY: forwarded from this function's contract.
         unsafe { self.keep_never_wanted(never, frame) };
@@ -1102,9 +1127,10 @@ impl Game {
                 }
             }
         }
-        if let Some((key, spec)) = spawn_held_due() {
+        if let Some((key, spec, outside)) = spawn_held_due() {
+            let held = if outside { Request::OutsideHeld(key) } else { Request::SpawnHeld(key, spec) };
             // SAFETY: forwarded from this function's contract.
-            match unsafe { self.perform(&Request::SpawnHeld(key, spec), frame) } {
+            match unsafe { self.perform(&held, frame) } {
                 Ok(line) => log(&format!("update {frame}: {line}")),
                 Err(why) => {
                     log(&format!("update {frame}: held spawn not done: {why}"));
@@ -1268,6 +1294,13 @@ unsafe extern "win64" fn copy_ticket(to: *mut u32, from: *const u32) {
 
 unsafe extern "win64" fn drop_ticket(_ticket: *mut u32) {}
 
+fn garage_request(request: &Request) -> bool {
+    matches!(request, Request::Spawn(_) | Request::SpawnVariant(..) | Request::OutsideSpawn(_) | Request::ClearCars08)
+}
+fn garage_busy() -> bool {
+    ground::spawn_waiting() || b3000::busy() || jobs::busy() ||
+        SPAWN_HELD.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
 fn ask(request: Request) {
     QUEUE
         .lock()
@@ -1342,6 +1375,7 @@ fn ours(id: &str) -> bool {
     jobs::lookup(id).is_some() || id.starts_with(MODEL_PREFIX)
         || id.starts_with("ped.")
         || id.starts_with("swap.")
+        || matches!(id,"fleet08.keep"|"fleet08.limit"|"fleet08.clear")
         || id == "weapons.pickup"
         || viper::feat(id).is_some()
         || viper_port::feat(id).is_some()
@@ -1432,6 +1466,8 @@ fn available(id: &str) -> Option<Result<(), String>> {
         id if id == "ped.yourself" || id.starts_with("ped.") || id.starts_with("swap.") => game
             .ready(&[], true)
             .and_then(|()| character_swap::missing(game, id).map_or(Ok(()), Err)),
+        "fleet08.keep" | "fleet08.limit" => Ok(()),
+        "fleet08.clear" => game.ready(&[], true),
         "weapons.pickup" => game.ready(&[], true),
         "player.wanted"
         | "player.never_wanted"
@@ -1489,6 +1525,8 @@ fn value(id: &str) -> Option<Value> {
             Value::Index(shown.unwrap_or(0))
         }
         "weather.freeze" => Value::Bool(game.weather().is_some_and(|w| w.forced != u32::MAX)),
+        "fleet08.keep" => Value::Bool(garage08::KEEP.load(Ordering::Relaxed)),
+        "fleet08.limit" => Value::Number(garage08::LIMIT.load(Ordering::Relaxed) as f64),
         "weapons.pickup" => Value::Bool(leonida_menu::config::weapon_pickups()),
         _ => return None,
     })
@@ -1569,7 +1607,7 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         ("hotkey.spawn_vehicle", _) => {
             let name = viper::config().vehicle.clone();
             asked(
-                Request::Spawn(model_key(&name)),
+                Request::OutsideSpawn(model_key(&name)),
                 format!("Asked the title's vehicle spawn for {name}."),
             )
         }
@@ -1604,6 +1642,16 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                 format!("Asked the title's vehicle spawn for {name}."),
             )
         }
+        ("fleet08.keep", Value::Bool(on)) => {
+            garage08::KEEP.store(on, Ordering::Relaxed);
+            Ok(Some(if on {"保留多台載具"} else {"下次叫車起只保留最新一台，乘坐及掛接車輛受保護"}.into()))
+        }
+        ("fleet08.limit", Value::Number(v)) if v.is_finite() => {
+            let n=(v.round() as usize).clamp(1,garage08::MAX);
+            garage08::LIMIT.store(n,Ordering::Relaxed);
+            Ok(Some(format!("下次叫車起上限 {n} 台")))
+        }
+        ("fleet08.clear", _) => asked(Request::ClearCars08, "正在檢查乘坐與掛接狀態".into()),
         ("weapons.pickup", Value::Bool(on)) => leonida_menu::config::set_weapon_pickups(on)
             .map(|()| Some(if on {"給予位置　地面"} else {"給予位置　隨身"}.into()))
             .or_else(|why| Ok(Some(format!("已切換，設定儲存失敗 {why}")))),
@@ -1767,7 +1815,7 @@ fn run_script(script: Vec<(f32, Command)>) {
                     "at {at} s: asking {request:?} (updates so far: {})",
                     FRAMES.load(Ordering::Relaxed)
                 ));
-                ask(request);
+                ask(match request { Request::Spawn(key)=>Request::OutsideSpawn(key), other=>other });
             }
         });
     if spawned.is_err() {

@@ -1,5 +1,10 @@
 # Third-party material in GHST Trainer 06
 
+## Changes in 06 R4 (2026-12-29)
+
+- [GHST Trainer v0.5.9](https://github.com/ghstace/ghst-trainer/tree/v0.5.9), GPL-3.0-or-later. The 06 contributors adapted the automatic repair and ambient density controls to the existing story-mode menu. See `game_actions/more.rs` and `game_actions/nat.rs`.
+- [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The vehicle retention and condition checks in `game_actions/garage08.rs` and `game_actions/nat.rs` use additional names, identifiers and signatures from the database referenced in [NOTICE.md](NOTICE.md). The 06 contributors selected and organized the entries for this release.
+
 ## Notices carried forward from upstream v0.4.0 and later
 
 GHST Trainer is GPL-3.0-or-later. What it takes from other projects, and under which license, is below; the older

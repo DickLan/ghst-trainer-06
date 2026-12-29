@@ -10,7 +10,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use leonida_menu::knobs;
 use leonida_menu::model::Value;
@@ -231,6 +231,20 @@ const REGISTER: [N; 4] = [
     N::VEHICLE_LEGIT_FLAG,
 ];
 const VEH: [N; 2] = [N::PLAYER_PED_ID, N::GET_VEHICLE_PED_IS_USING];
+const VEHICLE_HEALTH: [N; 3] = [
+    N::GET_VEHICLE_BODY_HEALTH,
+    N::GET_VEHICLE_ENGINE_HEALTH,
+    N::GET_VEHICLE_PETROL_TANK_HEALTH,
+];
+const TRAFFIC: &[N] = &[
+    N::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+    N::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+    N::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+];
+const PEDS: &[N] = &[
+    N::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME,
+    N::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME,
+];
 const PLACE: [N; 4] = [
     N::PLAYER_PED_ID,
     N::GET_VEHICLE_PED_IS_USING,
@@ -336,15 +350,8 @@ pub fn natives(m: M) -> Vec<N> {
         M::Save(_) => v(&[N::GET_ENTITY_COORDS]),
         M::Load(_) => v(&[N::SET_ENTITY_COORDS]),
         M::Sunrise => vec![N::SET_CLOCK_TIME],
-        M::Traffic => vec![
-            N::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
-            N::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
-            N::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
-        ],
-        M::Peds => vec![
-            N::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME,
-            N::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME,
-        ],
+        M::Traffic => TRAFFIC.to_vec(),
+        M::Peds => PEDS.to_vec(),
         M::NoNpcs => [natives(M::Traffic), natives(M::Peds)].concat(),
         M::NoCops => vec![N::SET_CREATE_RANDOM_COPS],
         M::NoTrains => vec![N::SET_RANDOM_TRAINS],
@@ -396,6 +403,24 @@ static NUM: [AtomicU32; 16] = [const { AtomicU32::new(0) }; 16];
 static POWER_DIRTY: AtomicBool = AtomicBool::new(false);
 /// When the 500 ms group last ran (the frame) and the FPS sample.
 static SLOW_AT: AtomicU64 = AtomicU64::new(0);
+static LAST_REPAIR: Mutex<Option<Instant>> = Mutex::new(None);
+const REPAIR_EVERY: Duration = Duration::from_secs(1);
+const DAMAGED_BELOW: f32 = 990.0;
+
+/// GHST v0.5.9. A healthy car costs no repair slot. With no health readers,
+/// keep the old repair available under the same one-second limit.
+fn repair_due(last: &mut Option<Instant>, now: Instant, health: [Option<f32>; 3]) -> bool {
+    if last.is_some_and(|at| now.saturating_duration_since(at) < REPAIR_EVERY) {
+        return false;
+    }
+    let mut readings = health.into_iter().flatten().peekable();
+    if readings.peek().is_some() && readings.all(|h| h.is_finite() && h >= DAMAGED_BELOW) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 static FPS: Mutex<(u64, Option<Instant>, f32)> = Mutex::new((0, None, 0.0));
 static SAVED: Mutex<[Option<[f32; 3]>; 2]> = Mutex::new([None, None]);
 /// Juggernaut: the speed last frame, and the vehicles it threw lately (handle, frame).
@@ -564,6 +589,47 @@ pub fn population() -> Option<f32> {
     POPULATION_DENSITY[(num(M::Population) as usize).min(POPULATION_DENSITY.len() - 1)]
 }
 
+/// Preserve the local slider, combined preset and No NPCs priority. GHST
+/// v0.5.9's extra per-frame multipliers only suppress new ambient spawns.
+/// Never touch train/boat or parked-car generators, or periodically delete
+/// entities. The explicit Off (cleared) choice still clears once.
+fn apply_densities(
+    none: bool,
+    preset: Option<f32>,
+    sliders: [f32; 2],
+    available: impl Fn(N) -> bool,
+    mut set: impl FnMut(N, f32),
+) {
+    for (slider, required, ambient) in [
+        (
+            sliders[0],
+            TRAFFIC,
+            N::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME,
+        ),
+        (
+            sliders[1],
+            PEDS,
+            N::SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME,
+        ),
+    ] {
+        let value = if none { 0.0 } else { preset.unwrap_or(slider) };
+        if !value.is_finite()
+            || (value - 1.0).abs() <= 1e-3
+            || !required.iter().copied().all(&available)
+        {
+            continue;
+        }
+        // ask() stores a slider zero as f32::from_bits(1) to distinguish the default.
+        let off = value <= f32::from_bits(1);
+        for &n in required {
+            set(n, if off { 0.0 } else { value });
+        }
+        if off && available(ambient) {
+            set(ambient, 0.0);
+        }
+    }
+}
+
 /// Whether something is held every frame (so the game's thread should run each frame).
 pub fn every_frame() -> bool {
     [
@@ -637,7 +703,7 @@ pub fn looks_like_part(v: u32) -> bool {
 }
 
 /// How far from the spawned vehicle's place its reference is looked for.
-const SPAWN_CLEAN_RADIUS: f32 = 3.0;
+
 /// How near that reference's own position must be to the spawned car's for it to count as the same car.
 const SPAWN_CLEAN_MATCH: f32 = 1.5;
 
@@ -996,7 +1062,7 @@ impl Game {
     ///
     /// # Safety
     /// As [`Game::call`].
-    pub(super) unsafe fn clean_spawned(&self, at: Option<[f32; 3]>, frame: u64) {
+    pub(super) unsafe fn clean_spawned(&self, object: usize, at: Option<[f32; 3]>, frame: u64) {
         if !spawn_clean() {
             log(&format!(
                 "update {frame}: spawnclean: off; the spawned vehicle is left as the game made it"
@@ -1014,7 +1080,7 @@ impl Game {
             return;
         };
         // SAFETY: forwarded.
-        let Some(v) = (unsafe { self.closest_vehicle(at, SPAWN_CLEAN_RADIUS) }) else {
+        let Ok(v) = self.script_ref(object) else {
             log(&format!(
                 "update {frame}: spawnclean: skipped: no vehicle reference found at the spawned vehicle's place"
             ));
@@ -1482,7 +1548,15 @@ impl Game {
                 }
                 M::AutoRepair if slow && on => {
                     let (_, v) = self.need_vehicle()?;
-                    self.repair_natives(v)?;
+                    let health = VEHICLE_HEALTH.map(|n| self.call(n, &v).ok().map(|r| out_f(&r)));
+                    let due = repair_due(
+                        &mut LAST_REPAIR.lock().unwrap_or_else(|e| e.into_inner()),
+                        Instant::now(),
+                        health,
+                    );
+                    if due {
+                        self.repair_natives(v)?;
+                    }
                 }
                 M::VehInvisible if slow => {
                     let (_, v) = self.need_vehicle()?;
@@ -1771,39 +1845,17 @@ impl Game {
                 log(&format!("update {frame}: juggernaut: {why}"));
             }
         }
-        // ViceMenu menu.cpp:313-323, 332-335: the per-frame multipliers.
-        let none = on(M::NoNpcs);
-        let preset = population();
-        // No NPCs is a hard off, even if Traffic and people is Low/Medium/High.
-        let traffic = if none {
-            0.0
-        } else {
-            preset.unwrap_or(num(M::Traffic))
-        };
-        let peds = if none {
-            0.0
-        } else {
-            preset.unwrap_or(num(M::Peds))
-        };
         // SAFETY: forwarded; each takes one float.
         unsafe {
-            if (traffic - 1.0).abs() > 1e-3 && missing(self, M::Traffic).is_none() {
-                for n in [
-                    N::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
-                    N::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
-                    N::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
-                ] {
-                    let _ = self.call(n, &[f(traffic.max(0.0))]);
-                }
-            }
-            if (peds - 1.0).abs() > 1e-3 && missing(self, M::Peds).is_none() {
-                for n in [
-                    N::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME,
-                    N::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME,
-                ] {
-                    let _ = self.call(n, &[f(peds.max(0.0))]);
-                }
-            }
+            apply_densities(
+                on(M::NoNpcs),
+                population(),
+                [num(M::Traffic), num(M::Peds)],
+                |n| self.natives.find(n.hash).is_some(),
+                |n, value| {
+                    let _ = self.call(n, &[f(value)]);
+                },
+            );
             if FAST_RUN_HELD.load(Ordering::Relaxed)
                 && let Ok(me) = self.ped_h()
             {
@@ -1887,6 +1939,63 @@ pub fn report(game: &Game) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_repair_only_when_damaged_and_at_most_once_per_second() {
+        let start = Instant::now();
+        let mut last = None;
+        let healthy = [Some(1000.0), Some(990.0), None];
+        let damaged = [Some(1000.0), Some(989.0), Some(1000.0)];
+        assert!(!repair_due(&mut last, start, healthy));
+        assert!(repair_due(&mut last, start, damaged));
+        assert!(!repair_due(&mut last, start + Duration::from_millis(999), damaged));
+        assert!(repair_due(&mut last, start + REPAIR_EVERY, damaged));
+        assert!(!repair_due(&mut last, start, damaged));
+        assert!(!repair_due(&mut last, start + REPAIR_EVERY * 2, healthy));
+        assert!(repair_due(&mut last, start + REPAIR_EVERY * 2, [None; 3]));
+        assert!(!repair_due(&mut last, start + REPAIR_EVERY * 2, [None; 3]));
+        assert!(repair_due(&mut last, start + REPAIR_EVERY * 3, [Some(f32::NAN); 3]));
+        assert_eq!(VEHICLE_HEALTH.map(|n| n.slots), [2; 3]);
+        assert!(!natives(M::AutoRepair).contains(&N::SET_ENTITY_INVINCIBLE));
+        assert!(!natives(M::AutoRepair).contains(&N::SET_VEHICLE_TYRES_CAN_BURST));
+    }
+
+    #[test]
+    fn ambient_density_respects_independent_zeros_presets_and_no_npcs() {
+        let run = |none, preset, sliders, missing| {
+            let mut calls = vec![];
+            apply_densities(
+                none,
+                preset,
+                sliders,
+                |n| Some(n) != missing,
+                |n, value| {
+                    assert_eq!(n.slots, 1);
+                    calls.push((n, value.to_bits()));
+                },
+            );
+            calls
+        };
+        let traffic = N::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME;
+        let peds = N::SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME;
+        let mut cars_off: Vec<_> = TRAFFIC.iter().map(|&n| (n, 0)).collect();
+        cars_off.push((traffic, 0));
+        let mut peds_off: Vec<_> = PEDS.iter().map(|&n| (n, 0)).collect();
+        peds_off.push((peds, 0));
+        let zero = f32::from_bits(1);
+        assert!(run(false, None, [1.0; 2], None).is_empty());
+        assert_eq!(run(false, None, [zero, 1.0], None), cars_off);
+        assert_eq!(run(false, None, [1.0, zero], None), peds_off);
+        let all_off = [cars_off.as_slice(), peds_off.as_slice()].concat();
+        assert_eq!(run(false, Some(0.0), [1.5; 2], None), all_off);
+        assert_eq!(run(true, Some(1.5), [1.0; 2], None), all_off);
+        for level in [0.25_f32, 0.5, 1.5] {
+            let expected: Vec<_> = TRAFFIC.iter().chain(PEDS).map(|&n| (n, level.to_bits())).collect();
+            assert_eq!(run(false, Some(level), [zero; 2], None), expected);
+        }
+        assert_eq!(run(false, None, [zero, 1.0], Some(traffic)), &cars_off[..3]);
+        assert_eq!(run(true, None, [1.0; 2], Some(TRAFFIC[0])), peds_off);
+    }
 
     #[test]
     fn explosive_ammo_uses_the_player_toggle_independently_of_aimed_kills() {

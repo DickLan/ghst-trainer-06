@@ -30,6 +30,13 @@ pub mod place;
 mod single;
 pub mod vehicles;
 
+/// Reports menu ownership including keys still down during close.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "system" fn ghst14_menu_open() -> u32 {
+    u32::from(leonida_menu::native14_holds_input())
+}
+
 #[cfg(windows)]
 mod dll {
     use std::ffi::c_void;

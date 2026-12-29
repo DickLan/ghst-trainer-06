@@ -9,7 +9,7 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, HHOOK, MSG, PM_REMOVE,
+    CallNextHookEx, GetForegroundWindow, GetPropW, GetWindowThreadProcessId, HHOOK, MSG, PM_REMOVE,
     SetWindowsHookExW, UnhookWindowsHookEx, WH_GETMESSAGE, WM_KEYDOWN,
 };
 
@@ -24,6 +24,22 @@ pub fn focused() -> bool {
         GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
         process == GetCurrentProcessId()
     }
+}
+
+const VODKA_SETTINGS_INPUT: windows_sys::core::PCWSTR = windows_sys::core::w!("VodkaSettingsOwnsInput");
+
+fn settings_claimed_window(window: windows_sys::Win32::Foundation::HWND) -> bool {
+    // SAFETY: reads only the named property, which VODKA sets on its own window.
+    unsafe { !window.is_null() && !GetPropW(window, VODKA_SETTINGS_INPUT).is_null() }
+}
+
+pub(super) fn vodka_settings_claims_input() -> bool {
+    // SAFETY: a plain query of the foreground window.
+    settings_claimed_window(unsafe { GetForegroundWindow() })
+}
+
+pub(super) fn settings_holds_input(claimed: bool, blocked: bool, held: bool) -> bool {
+    claimed || (blocked && held)
 }
 
 /// Whether virtual key `vk` is down.
@@ -179,6 +195,24 @@ mod tests {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, HWND_MESSAGE, PeekMessageW, PostMessageW,
     };
+
+    #[test]
+    fn vodka_settings_claims_input_through_release() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
+        let window = unsafe {
+            CreateWindowExW(0, windows_sys::core::w!("STATIC"), std::ptr::null(), 0,
+                0, 0, 0, 0, HWND_MESSAGE, std::ptr::null_mut(), std::ptr::null_mut(),
+                std::ptr::null())
+        };
+        assert!(!window.is_null());
+        assert!(!settings_claimed_window(window));
+        assert_ne!(unsafe { SetPropW(window, VODKA_SETTINGS_INPUT, window) }, 0);
+        assert!(settings_holds_input(settings_claimed_window(window), false, false));
+        unsafe { RemovePropW(window, VODKA_SETTINGS_INPUT); DestroyWindow(window); }
+        assert!(settings_holds_input(false, true, true));
+        assert!(!settings_holds_input(false, true, false));
+        assert!(!settings_holds_input(false, false, true));
+    }
 
     #[test]
     fn numlock_aliases_not_tabs_and_only_initial_press_counts() {

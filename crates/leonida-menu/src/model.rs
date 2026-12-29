@@ -492,10 +492,15 @@ impl Menu {
     }
 
     pub(crate) fn extend_weapons(&mut self, rows: &[Item], order: &crate::ordering::Order) {
-        if let Some(page) = self.pages.iter_mut().find(|page| page.title == "武器") {
-            page.items.extend_from_slice(rows);
-            order.apply(std::slice::from_mut(page));
-        }
+        let Some(root) = self.pages.iter().position(|p| p.title == "武器") else { return };
+        if rows.is_empty() { return; }
+        let start = self.pages.len();
+        self.pages[root].items.extend_from_slice(rows);
+        order.apply(&mut self.pages[root..=root]);
+        crate::desk::group_weapons(&mut self.pages, root);
+        order.apply(&mut self.pages[root..=root]);
+        order.apply(&mut self.pages[start..]);
+        self.land_on_selectable();
     }
 
     pub fn visible(&self) -> usize {
@@ -618,8 +623,22 @@ impl Menu {
         hay(item.label).contains(&q) || hay(item.id).contains(&q) || crate::weapons07::alias(item, &q)
     }
 
+    pub(crate) fn weapon_page(&self) -> bool {
+        self.page().searchable && (self.page().title == "武器"
+            || self.page().items.first().is_some_and(|i| i.id.starts_with(crate::tree::WEAPON_PREFIX)))
+    }
+
     pub(crate) fn weapon_results(&self) -> bool {
-        self.page().title == "武器" && self.page().searchable && !self.filter.is_empty()
+        self.weapon_page() && !self.filter.is_empty()
+    }
+
+    // Traverse only direct children. Root searches return the actual actions,
+    // preserving cursor, preview, click handling and a single source of truth.
+    pub(crate) fn weapon_children(&self) -> impl Iterator<Item = &Page> {
+        self.page().items.iter().filter_map(|i| match i.kind {
+            Kind::Submenu(to) if crate::desk::weapon_group(i.id) => self.pages.get(to),
+            _ => None,
+        })
     }
 
     fn on_floor(backend: &dyn Backend) -> bool {
@@ -631,17 +650,18 @@ impl Menu {
         if !self.page().searchable || self.filter.is_empty() {
             return items.iter().collect();
         }
+        if self.weapon_results() {
+            if self.filter.trim().is_empty() { return Vec::new(); }
+            return items.iter().chain(self.weapon_children().flat_map(|page| &page.items))
+                .filter(|i| i.id.starts_with(crate::tree::WEAPON_PREFIX)
+                    && !i.header && !i.hide_when_searching && Menu::matches(i, &self.filter))
+                .collect();
+        }
         items
             .iter()
             .filter(|i| {
                 if i.header || i.hide_when_searching {
                     return false;
-                }
-                // Search results are actions only. Never land on a toggle or a preset.
-                if self.weapon_results() {
-                    return !self.filter.trim().is_empty()
-                        && i.id.starts_with(crate::tree::WEAPON_PREFIX)
-                        && Menu::matches(i, &self.filter);
                 }
                 i.pinned || Menu::matches(i, &self.filter) || self.vehicle_match(i)
             })
@@ -898,7 +918,8 @@ impl Menu {
                     if self.selected().is_none() { return false; }
                     let floor = matches!(input, Input::Right | Input::TabNext);
                     if Self::on_floor(backend) == floor { return false; }
-                    let Some(item) = self.page().items.iter().find(|i| i.id == "weapons.pickup").cloned()
+                    let Some(item) = self.pages.iter().find(|p| p.title == "武器")
+                        .and_then(|p| p.items.iter().find(|i| i.id == "weapons.pickup")).cloned()
                         else { return false; };
                     self.apply(&item, Value::Index(usize::from(floor)), backend);
                     // Both layouts already indicate the destination. Retain errors and save warnings.
@@ -1171,7 +1192,7 @@ impl Menu {
             .map(|item| {
                 let enabled = item.header || backend.available(item.id).is_ok();
                 let chip = if let Kind::Submenu(to) = item.kind
-                    && crate::desk::vehicle_group(item.id)
+                    && (crate::desk::vehicle_group(item.id) || crate::desk::weapon_group(item.id))
                 {
                     self.pages.get(to).map(|group| {
                         let count = if query.is_empty() || Self::matches(item, query) {
@@ -1234,13 +1255,18 @@ impl Menu {
             (None, None) => {}
         }
         let search = if page.searchable {
-            let noun = search_noun(page.title);
+            let noun = if self.weapon_page() { "weapons" } else { search_noun(page.title) };
             let total = page
                 .items
                 .iter()
                 .filter(|i| !i.header && !i.pinned && !i.hide_when_searching)
                 .count();
-            let shown = listed.iter().filter(|i| !i.pinned && !i.header).count();
+            let total = if page.title == "武器" {
+                self.weapon_children().map(|p| p.items.len()).sum()
+            } else { total };
+            let shown = if self.weapon_page() && query.is_empty() { total } else {
+                listed.iter().filter(|i| !i.pinned && !i.header).count()
+            };
             Some(SearchView {
                 weapon_floor: self.weapon_results().then(|| Self::on_floor(backend)),
                 editing: self.searching(),

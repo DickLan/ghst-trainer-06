@@ -14,7 +14,7 @@
 // The thread that uses most of this runs on Windows only.
 #![cfg_attr(not(windows), allow(dead_code, unused_imports))]
 
-use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -46,6 +46,24 @@ fn opens_at_start(value: Option<&std::ffi::OsStr>) -> bool {
 /// Keys (bits of `input::KEYS`) and pad buttons (XInput's) kept from the title.
 static WITHHELD_KEYS: AtomicU32 = AtomicU32::new(0);
 static WITHHELD_PAD: AtomicU16 = AtomicU16::new(0);
+static NATIVE14_INPUT: AtomicBool = AtomicBool::new(false);
+
+/// Compatible loaders read this flag through ghst14_menu_open. Publish the
+/// input state before painting so the first open frame is covered too.
+pub fn native14_holds_input() -> bool {
+    NATIVE14_INPUT.load(Ordering::Acquire)
+}
+
+fn native14_input_step(
+    previous: bool,
+    menu: bool,
+    closing: bool,
+    key_mask: u32,
+    f5_down: bool,
+    pad: u16,
+) -> bool {
+    menu || closing || key_mask != 0 || (previous && (f5_down || pad & crate::input::PAD_MENU != 0))
+}
 /// The height of the picture presented, for the menu's scale.
 static HEIGHT: AtomicU32 = AtomicU32::new(1080);
 
@@ -685,7 +703,7 @@ fn run() {
     let mut pads = crate::poll::Pads::default();
     let mut navigation = crate::poll::Navigation::default();
     knobs::log(&format!(
-        "GHST 06 | Atlas layout | menu {} | ride=v1 | input=v3 | vehicle-groups=v1 | sort=Home | squad=v1 | flight=v3 | squad-menu=v2 | ammo=v2 | Num4=Back Num5/6=Enter arrows=tabs | noclip {} | waypoint {} | click {}",
+        "GHST 06 | Atlas layout | menu {} | ride=v1 | input=v3 | vehicle-groups=v1 weapon-groups=v1 fleet08=20 | sort=Home | squad=v1 | flight=v3 | squad-menu=v2 | ammo=v2 | Num4=Back Num5/6=Enter arrows=tabs | noclip {} | waypoint {} | click {}",
         app.live.key("go.menu_key"),
         app.live.key("more.noclip"),
         app.live.key("world.waypoint"),
@@ -695,14 +713,28 @@ fn run() {
 
     let mut pointer = None;
     let mut version = 0u64;
+    let mut settings_blocked = false;
     loop {
         let now = Instant::now();
         // The keyboard is read with one of this process's windows in front.
-        let focused = crate::poll::focused();
+        let foreground = crate::poll::focused();
+        let pad = pads.buttons();
+        settings_blocked = crate::poll::settings_holds_input(
+            foreground && crate::poll::vodka_settings_claims_input(),
+            settings_blocked,
+            pad != 0 || [crate::input::VK_F4, crate::input::VK_F5].into_iter().any(crate::poll::down),
+        );
+        let focused = foreground && !settings_blocked;
         if !focused {
             app.marquee_since = now;
         }
-        let pad = pads.buttons();
+        let pad = if settings_blocked {
+            keys = Keys::default();
+            typed = Typable::default();
+            0
+        } else {
+            pad
+        };
         navigation.sync(focused && app.menu.is_open() && app.live.guard() == 0);
         let physical = navigation.take();
         let held = if focused {
@@ -759,7 +791,7 @@ fn run() {
             let sort_edge = physical == Some(Input::Sort) || presses.contains(&Input::Sort);
             // The final letter and Enter (or a physical arrow and Enter) can arrive
             // in one poll. Apply the query and destination before activating a row.
-            let weapon_typing = was_editing && app.menu.searching() && app.menu.page().title == "武器";
+            let weapon_typing = was_editing && app.menu.searching() && app.menu.weapon_page();
             if weapon_typing && focused && !sort_edge {
                 for input in typable_pressed(&mut typed, now) {
                     changed |= app.handle(input);
@@ -829,7 +861,7 @@ fn run() {
         }
         GUARD.store(app.live.guard(), Ordering::Relaxed);
         CLICK.store(
-            u16::from(app.live.click() && app.menu.is_open()),
+            u16::from(!settings_blocked && app.live.click() && app.menu.is_open()),
             Ordering::Relaxed,
         );
         if focused && !app.menu.sorting() {
@@ -851,6 +883,17 @@ fn run() {
             changed = true;
         }
         let mask = withheld.update(open, |vk| focused && crate::poll::down(vk));
+        NATIVE14_INPUT.store(
+            native14_input_step(
+                native14_holds_input(),
+                open,
+                closing,
+                mask,
+                focused && crate::poll::down(crate::input::VK_F5),
+                pad,
+            ),
+            Ordering::Release,
+        );
         WITHHELD_KEYS.store(mask, Ordering::Relaxed);
         WITHHELD_PAD.store(
             if open { crate::input::PAD_MENU } else { 0 },
@@ -891,6 +934,28 @@ fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native14_input_includes_fade_and_held_keys_until_release() {
+        use crate::input::{PAD_A, PAD_B, VK_RETURN};
+        let mut withheld = Withheld::default();
+        let mut state = false;
+        let mut step = |open, closing, enter, f5, pad| {
+            let mask = withheld.update(open, |k| enter && k == VK_RETURN);
+            state = native14_input_step(state, open, closing, mask, f5, pad);
+            state
+        };
+        assert!(!step(false, false, false, true, PAD_B));
+        assert!(step(true, false, false, false, 0));
+        assert!(step(false, true, true, false, 0));
+        assert!(step(false, false, true, false, 0));
+        assert!(!step(false, false, false, false, 0));
+        for (f5, pad) in [(true, 0), (false, PAD_A)] {
+            assert!(step(true, false, false, f5, pad));
+            assert!(step(false, false, false, f5, pad));
+            assert!(!step(false, false, false, false, 0));
+        }
+    }
 
     #[cfg(windows)]
     #[test]

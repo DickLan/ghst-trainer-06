@@ -21,7 +21,7 @@ impl Row {
     pub fn help(&self) -> Id {
         match self.mode {
             Claw => "夾爪版已確認    等提示再上車",
-            Base => "原車捷徑    5 / 6 生成    4 返回",
+            Base => "原車捷徑    5 / 6 生成    Esc 返回",
             Part(..) => "配件待實測    等提示再上車    / 搜尋",
             Preset(..) => "勤務版本待實測    生成後請看車身與裝備",
         }

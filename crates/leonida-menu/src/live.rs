@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub(crate) const NAVIGATION_HELP: &str =
-    "上下選擇    左右切分類    Enter 確認    退格返回    Home 排序";
-pub(crate) const SORT_HELP: &str = "− 上移    + 下移    5 / 6 進入    4 返回    Home 完成";
+    "上下選擇    左右切分類    Enter 確認    Esc 返回    Home 排序";
+pub(crate) const SORT_HELP: &str = "− 上移    + 下移    5 / 6 進入    Esc 返回    Home 完成";
 
 const CORE: [Id; 4] = [
     "world.waypoint",
@@ -395,7 +395,7 @@ impl Live {
                 };
             }
         }
-        if v.caption == "武器"
+        if menu.weapon_page()
             && let Some(search) = &v.search
         {
             v.counter = if search.query.is_empty() {
@@ -449,7 +449,7 @@ impl Live {
                     "↑↓ 選擇   Enter 給角色   Esc 清除"
                 }.into();
             }
-        } else if menu.searching() && v.caption == "武器" {
+        } else if menu.searching() && menu.weapon_page() {
             v.footer = "輸入名稱   ↑↓ 選擇   Enter 執行   Esc 取消".into();
             v.footer_kind = FooterKind::Help;
             v.footer_warns = false;
@@ -482,18 +482,21 @@ impl Live {
                 "go.fleet" => "依用途挑車    工程、拖吊、救援與勤務",
                 id if id.starts_with("hdr.fleet.") => "5 / 6 查看車款    / 搜尋英文車名",
                 id if id.starts_with("work.") => crate::fleet::find(id).map_or("功能車", |r|r.help()),
+                _ if crate::desk::weapon_group(i.id) => {
+                    "Enter 查看分類    Esc 返回    / 搜尋全部"
+                }
                 _ if crate::desk::vehicle_group(i.id) => {
-                    "5 / 6 進入車種    4 返回    / 搜尋車名"
+                    "5 / 6 進入車種    Esc 返回    / 搜尋車名"
                 }
                 _ if crate::spawn_zh::on_page(&v.caption) && i.id.starts_with("model.") => {
-                    "5 / 6 生成載具    4 返回    / 搜尋    PgUp / PgDn 翻頁"
+                    "5 / 6 生成載具    Esc 返回    / 搜尋    PgUp / PgDn 翻頁"
                 }
                 "weapons.pickup" => "按 Enter 切換隨身或地面，滿欄會掉落舊裝備",
-                _ if v.caption == "武器" && (i.id.starts_with("weapon.") || i.id == "weapons.loadout" || i.id.starts_with("more.weapons_")) => {
+                _ if menu.weapon_page() && (i.id.starts_with("weapon.") || i.id == "weapons.loadout" || i.id.starts_with("more.weapons_")) => {
                     if crate::config::weapon_pickups() {
-                        "地面　確認手持後放下，已有同款會嘗試補回"
+                        "地面　已有同款會嘗試補回　Esc 返回"
                     } else {
-                        "隨身　滿欄會掉落舊裝備　/ 搜尋　PgUp / PgDn 翻頁"
+                        "隨身　滿欄會掉落舊裝備　/ 搜尋　Esc 返回"
                     }
                 }
                 "go.keys" => "在遊戲中設定快捷鍵，立即生效",
@@ -1080,7 +1083,7 @@ mod atlas_tests {
             }
         }
     }
-    // Reproduce the menu with the results observed on build 1.0.2.1.
+    // Exercise the full set of entries seen in one story-mode session.
     // This is a UI test fixture only. The shipping catalog still validates each candidate.
     const SESSION_07: [u32; 57] = [
         0xf591e1d5, 0xcecd88ab, 0x9c7767fe, 0xa2fb1cae, 0xb6bbbe49, 0x58a6daa2,
@@ -1119,7 +1122,7 @@ mod atlas_tests {
         menu.jump_to(4);
         let fonts = crate::paint::Fonts::new(&*crate::app::system_fonts(), 1.);
         let mut ids = std::collections::BTreeSet::new();
-        for row in &menu.page().items {
+        for row in menu.page().items.iter().chain(menu.weapon_children().flat_map(|p| &p.items)) {
             if row.id.starts_with(crate::tree::WEAPON_PREFIX) {
                 assert!(ids.insert(row.id));
             }
@@ -1137,8 +1140,46 @@ mod atlas_tests {
         let mut v = menu.view(&b);
         live.decorate(&mut v, &menu);
         assert_eq!(v.counter, "共 114 項");
+        assert!(menu.page().items.iter().all(|i| !i.id.starts_with("weapon.")));
+        let child_count = menu.weapon_children().count();
+        assert_eq!(child_count, 17);
+        println!("Validated UI fixture: {child_count} groups");
+        menu.handle(Input::Down, &mut b);
+        menu.handle(Input::Down, &mut b);
+        let mut root = menu.view(&b);
+        live.decorate(&mut root, &menu);
+        preview07("overview", &root);
+        menu.handle(Input::Up, &mut b);
+        menu.handle(Input::Up, &mut b);
+        let expected = menu.weapon_children().map(|p| (p.title, p.items.len())).collect::<Vec<_>>();
+        assert_eq!(menu.selected().unwrap().id, menu.page().items.last().unwrap().id);
+        menu.handle(Input::Down, &mut b);
+        for _ in 0..menu.page().items.len() {
+            if crate::desk::weapon_group(menu.selected().unwrap().id) { break; }
+            menu.handle(Input::Down, &mut b);
+        }
+        for (title, size) in expected {
+            assert!(size > 0);
+            let parent = menu.selected().unwrap().id;
+            assert!(crate::desk::weapon_group(parent));
+            assert!(menu.handle(Input::Select, &mut b));
+            assert_eq!(menu.page().title, title);
+            assert!(crate::spawn_zh::weapon_child(title) && crate::spawn_zh::on_page(title));
+            assert_eq!(menu.view(&b).search.unwrap().total, size);
+            assert!(menu.page().items.iter().all(|i| ids.contains(i.id)));
+            if size > 1 {
+                let mut child = menu.view(&b);
+                live.decorate(&mut child, &menu);
+                if title == "手槍" { preview07("category", &child); }
+            }
+            assert!(menu.handle(Input::Escape, &mut b));
+            assert_eq!(menu.selected().unwrap().id, parent);
+            menu.handle(Input::Down, &mut b);
+        }
+        assert!(b.calls.is_empty());
         for s in ["籃球", "網球拍", "迷你美式足球", "彩蛋", "望遠鏡", "相機", "釣竿", "手電筒"] {
-            assert!(v.rows.iter().any(|row| row.label.starts_with(s)), "{s}");
+            assert!(menu.weapon_children().any(|p| p.items.iter()
+                .any(|row| crate::spawn_zh::label(p.title, row).starts_with(s))), "{s}");
         }
         preview07("catalog", &v);
     }
@@ -1157,6 +1198,45 @@ mod atlas_tests {
         menu.handle(presses[0], b);
         assert!(keys.step(held, now).is_empty());
         assert!(keys.step(Held::default(), now).is_empty());
+    }
+
+    #[test]
+    fn weapon_group_search_stays_local_and_back_returns_to_index() {
+        use crate::input::{VK_RETURN, VK_SLASH, VK_RIGHT};
+        let _one = crate::knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let raw = crate::tree::pages();
+        let live = Live::new(&raw, &base(), None);
+        let mut menu = Menu::new(crate::desk::arrange(raw, &live), 12);
+        let mut b = Fake::default();
+        menu.handle(Input::Toggle, &mut b);
+        menu.jump_to(4);
+        let seek = |m: &mut Menu, b: &mut Fake, id| {
+            for _ in 0..m.page().items.len() {
+                if m.selected().unwrap().id == id { return; }
+                m.handle(Input::Down, b);
+            }
+            panic!("group {id} missing");
+        };
+        seek(&mut menu, &mut b, "hdr.weapon.pistol");
+        let mut groups = menu.view(&b);
+        live.decorate(&mut groups, &menu);
+        preview07("groups", &groups);
+        menu.handle(Input::Select, &mut b);
+        menu.extend_weapons(&crate::weapons07::rows(&SESSION_07), &live.order);
+        assert_eq!(menu.page().title, "手槍");
+        for vk in [VK_SLASH, b'S', b'T', b'U', b'N', VK_RETURN] { weapon_key(&mut menu, &mut b, vk); }
+        assert!(menu.selected().is_none() && b.calls.is_empty());
+        for _ in 0..2 { weapon_key(&mut menu, &mut b, 0x1b); }
+        assert_eq!(menu.selected().unwrap().id, "hdr.weapon.pistol");
+        seek(&mut menu, &mut b, "hdr.weapon.special07");
+        menu.handle(Input::Select, &mut b);
+        assert_eq!(menu.page().title, "特殊裝備");
+        for vk in [VK_SLASH, b'S', b'T', b'U', b'N', VK_RIGHT, VK_RETURN] {
+            weapon_key(&mut menu, &mut b, vk);
+        }
+        assert_eq!(b.calls, [("weapons.pickup", Value::Index(1)), ("weapon.f591e1d5", Value::None)]);
+        for _ in 0..2 { weapon_key(&mut menu, &mut b, 0x1b); }
+        assert_eq!(menu.selected().unwrap().id, "hdr.weapon.special07");
     }
 
     #[test]
@@ -1272,7 +1352,11 @@ mod atlas_tests {
         let mut widest = ("", 0);
         let mut wide_list = 0;
         let mut wide_click = 0;
-        for i in &page.items {
+        let children = page.items.iter().filter_map(|i| match i.kind {
+            Kind::Submenu(to) if crate::desk::weapon_group(i.id) => Some(&layout[to]),
+            _ => None,
+        });
+        for i in page.items.iter().chain(children.flat_map(|p| &p.items)) {
             let en = original[i.id];
             let display = crate::spawn_zh::label(page.title, i);
             let zh = display
@@ -1293,7 +1377,7 @@ mod atlas_tests {
                     );
                 }
             }
-            if i.header {
+            if crate::desk::weapon_group(i.id) {
                 headings += 1;
             } else if i.id.starts_with(crate::tree::WEAPON_PREFIX) {
                 items += 1;
@@ -1560,6 +1644,46 @@ mod atlas_tests {
             m.handle(Input::Select,&mut b);
             assert_eq!(b.calls, [(target, Value::None)]);
         }
+    }
+
+    #[test]
+    fn garage08_input_preserves_tabs_and_can_change_both_controls() {
+        let p=crate::tree::pages();
+        let live=Live::new(&p,&base(),None);
+        let layout=crate::desk::arrange(p,&live);
+        let mut menu=Menu::new(layout,12);
+        let mut b=Fake{calls:vec![("fleet08.keep",Value::Bool(true)),("fleet08.limit",Value::Number(20.0))]};
+        menu.handle(Input::Toggle,&mut b);
+        menu.handle(Input::TabNext,&mut b);
+        assert_eq!(menu.page().title,"生成器");
+        for _ in 0..menu.page().items.len() {
+            if menu.selected().unwrap().id=="fleet08.keep" {break;}
+            menu.handle(Input::Down,&mut b);
+        }
+        assert_eq!(menu.selected().unwrap().id,"fleet08.keep");
+        menu.handle(Input::Select,&mut b);
+        assert_eq!(b.value("fleet08.keep"),Value::Bool(false));
+        menu.handle(Input::Select,&mut b);
+        menu.handle(Input::Down,&mut b);
+        assert_eq!(menu.selected().unwrap().id,"fleet08.limit");
+        menu.handle(Input::Left,&mut b);
+        assert_eq!(b.value("fleet08.limit"),Value::Number(19.));
+        menu.handle(Input::Right,&mut b);
+        menu.handle(Input::Right,&mut b);
+        assert_eq!(b.value("fleet08.limit"),Value::Number(20.));
+        if let Some(path)=std::env::var_os("FLEET08_PREVIEW") {
+            let fonts=crate::paint::Fonts::new(&*crate::app::system_fonts(),1.);
+            let mut v=menu.view(&b);live.decorate(&mut v,&menu);
+            for click in [false,true] {
+                let layer=crate::paint::panel::render(&v,&fonts,click);
+                crate::paint::write_png(&PathBuf::from(&path).join(format!("fleet-{click}.png")),
+                    layer.width,layer.height,&layer.over([8,14,22,255])).unwrap();
+            }
+        }
+        menu.handle(Input::Down,&mut b);
+        assert_eq!(menu.selected().unwrap().id,"fleet08.clear");
+        menu.handle(Input::Select,&mut b);
+        assert_eq!(b.calls.last().unwrap().0,"fleet08.clear");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::model::{Item, Kind};
 use std::sync::OnceLock;
 pub const SHOCKER: u32 = 0xf591e1d5;
 pub const UNARMED: u32 = 0x5595784f;
-const GROUPS: [(&str, &str); 6] = [
+pub(crate) const GROUPS: [(&str, &str); 6] = [
     ("hdr.weapon.special07", "特殊裝備"),
     ("hdr.weapon.ext07", "其他槍款"),
     ("hdr.weapon.blades07", "刀具"),

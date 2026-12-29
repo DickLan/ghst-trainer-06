@@ -158,6 +158,22 @@ impl N {
         hash: 0x562E_51A9_867E_ED7D,
         slots: 2,
     };
+    /// GHST v0.5.9 auto repair, natives-1794606036.json:418,422,439 (entity).
+    pub const GET_VEHICLE_BODY_HEALTH: N = N {
+        name: "GET_VEHICLE_BODY_HEALTH",
+        hash: 0x81CC_3E91_BDEE_C47A,
+        slots: 2,
+    };
+    pub const GET_VEHICLE_ENGINE_HEALTH: N = N {
+        name: "GET_VEHICLE_ENGINE_HEALTH",
+        hash: 0xBC4D_DF7E_6F24_0053,
+        slots: 2,
+    };
+    pub const GET_VEHICLE_PETROL_TANK_HEALTH: N = N {
+        name: "GET_VEHICLE_PETROL_TANK_HEALTH",
+        hash: 0x92AF_6741_E1A5_64CA,
+        slots: 2,
+    };
     /// natives-1794606036.json:1186 (corroborated, entity, float)
     pub const SET_VEHICLE_ENGINE_HEALTH: N = N {
         name: "SET_VEHICLE_ENGINE_HEALTH",
@@ -467,6 +483,17 @@ impl N {
     pub const SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME: N = N {
         name: "SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME",
         hash: 0x5E3F_C767_85AA_9EBC,
+        slots: 1,
+    };
+    /// GHST v0.5.9 traffic and pedestrians, natives-1794606036.json:895,6663 (float).
+    pub const SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME: N = N {
+        name: "SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME",
+        hash: 0xFA3F_F61B_2CBD_A50C,
+        slots: 1,
+    };
+    pub const SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME: N = N {
+        name: "_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME",
+        hash: 0x1DF5_91DA_54F2_AAC0,
         slots: 1,
     };
     /// natives-1794606036.json:933 (corroborated, bool)

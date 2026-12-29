@@ -53,7 +53,7 @@ pub mod tree;
 
 pub use app::{
     App, Frame, VISIBLE, enabled, frame, is_open, scale_for, set_height, start, system_fonts,
-    keyboard_captured, withheld_key, withheld_pad,
+    keyboard_captured, withheld_key, withheld_pad, native14_holds_input,
 };
 pub use knobs::{DRAW, work};
 

@@ -425,6 +425,14 @@ mod tests {
     }
 
     #[test]
+    fn escape_stays_with_the_menu_until_release() {
+        let mut state = Withheld::default();
+        assert!(withheld(state.update(true, |_| false), 0x1b));
+        assert!(withheld(state.update(false, |key| key == 0x1b), 0x1b));
+        assert!(!withheld(state.update(false, |_| false), 0x1b));
+    }
+
+    #[test]
     fn keys_stay_withheld_until_let_go_after_closing() {
         let mut w = Withheld::default();
         let enter = |vk: u8| vk == VK_RETURN;

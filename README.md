@@ -4,15 +4,33 @@
 
 ## 下載與安裝
 
-[下載 06 R3 Windows x64 免編譯版（ZIP）](https://github.com/DickLan/ghst-trainer-06/releases/download/trainer06-r3/ghst-trainer-06-r3-windows-x64.zip) · [版本說明與 SHA-256](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r3)
+[下載 06 R4 Windows x64 免編譯版（ZIP）](https://github.com/DickLan/ghst-trainer-06/releases/download/trainer06-r4/ghst-trainer-06-r4-windows-x64.zip) · [版本說明與 SHA-256](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r4)
 
 解壓縮並正常結束遊戲後，把 `ghst-trainer.dll` 放到相容單機載入器的模組目錄。首次安裝可把 `ghst-trainer-06.example.ini` 複製到 DLL 旁，命名為 `ghst-trainer.ini`。若已有個人設定，請先備份再比對。進入故事模式後，按 **F4 或 F5** 開啟選單。
 
-從 R1 或 R2 升級時，正常結束遊戲，先備份舊版 DLL，再替換 DLL。保留 `ghst-trainer.ini`、`ghst-hotkeys.ini`、`ghst-profile.ini` 和 `ghst-order.ini`。若整合包會驗證模組檔案，請使用整合包提供的更新方式。
+從 R1、R2 或 R3 升級時，請先關閉遊戲，把舊 DLL 和設定檔備份到模組目錄外，再替換 DLL。保留 `ghst-trainer.ini`、`ghst-hotkeys.ini`、`ghst-profile.ini` 和 `ghst-order.ini`。若整合包會驗證模組檔案，請使用整合包提供的更新方式。
 
-## R3 新功能
+## R4 新功能
 
-[完整更新紀錄](CHANGELOG.md) · [上一版 R2](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r2)
+[完整更新紀錄](CHANGELOG.md) · [上一版 R3](https://github.com/DickLan/ghst-trainer-06/releases/tag/trainer06-r3)
+
+### 同款車也能保留多台
+
+打開「生成器」，開啟「保留多台載具」。預設上限為 **20 台**，可用小鍵盤 `−` 和 `+` 調成 1～20 台。調整後從下次叫車開始生效。達到上限時，新車確認生成後才會嘗試替換最早的空車。
+
+<img src="docs/fleet-06.png" width="820" alt="生成器右欄的保留多台載具、載具保留上限 20 台和清除生成的空車">
+
+「清除生成的空車」只處理這次遊玩中由選單生成並確認的車。有人乘坐、已掛接或狀態不明的車會留下。如果已達上限又沒有空車可替換，先下車或解除掛接，再重新叫車。
+
+### 依分類找武器
+
+在「本機 → 武器」按 `/` 搜尋全部，或先按 `Enter` 進入手槍、步槍等分類，再按 `/` 搜尋該類。搜尋中按 `Esc` 清除，再按一次 `Esc` 就能回到原本選取的分類。
+
+<img src="docs/weapons-06.png" width="820" alt="武器分類選單，選中手槍，右側數字顯示各類的項目數">
+
+以上兩張圖由 R4 選單測試產生。額外分類和項目會依遊戲回傳的清單顯示。R4 也調整了自動維修、車流和行人密度控制。選單關閉時的按鍵保護需要載入器支援。
+
+## R3 功能車
 
 - **按用途找車。** 從「生成器 → 功能車」進入 8 個分類，涵蓋 135 款車、232 個選項。原有車款仍在原來的分類。
 - **選擇工程配件。** 在「工程機具」選 B3000 夾爪版或鏟斗版，也能試試 CR5013 吊車拖鉤和 Packer 推鏟。等選單下方顯示換裝結果後再上車。部分配件可能只有外觀差異。
@@ -26,7 +44,7 @@
 
 <img src="docs/menu-06.png" width="440" alt="GHST 06 繁體中文直式選單，本機分頁列出自身、武器、載具、傳送、顯示、世界、其他和設定，右上角顯示 Home 排序">
 
-這張截圖拍於底部提示更新前。從 R2 起，選單在「退格返回」右邊也會顯示 **Home 排序**。
+這張舊版實機截圖示範直式版面。R4 的操作提示已更新為 **Esc 返回** 和 **Home 排序**。
 
 ## 06 的操作
 

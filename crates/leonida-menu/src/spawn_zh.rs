@@ -5,8 +5,13 @@ pub fn group_title(id: &str) -> Option<&'static str> {
     name(id)?.split_once('(').map(|(zh, _)| zh)
 }
 
+pub(crate) fn weapon_child(page: &str) -> bool {
+    crate::catalog::WEAPONS.iter().any(|w| weapon_title(w.group) == page)
+        || crate::weapons07::GROUPS.iter().any(|&(_, title)| title == page)
+}
+
 pub fn on_page(page: &str) -> bool {
-    matches!(
+    weapon_child(page) || matches!(
         page,
         "生成器" | "汽車" | "摩托車" | "船隻" | "飛行器" | "角色" | "武器"
     ) || group_title("hdr.cars.yours") == Some(page)
@@ -14,6 +19,9 @@ pub fn on_page(page: &str) -> bool {
 }
 pub fn name(id: &str) -> Option<&'static str> {
     Some(match id {
+        "fleet08.keep" => "保留多台載具(Keep Cars)",
+        "fleet08.limit" => "載具保留上限(Limit)",
+        "fleet08.clear" => "清除生成的空車(Clear)",
         "go.bikes" => "摩托車(Motorbikes)",
         "go.boats" => "船隻(Boats)",
         "go.carlist" => "汽車(Vehicles)",
@@ -1235,6 +1243,23 @@ pub fn name(id: &str) -> Option<&'static str> {
 }
 // The UI uses the original catalog name to look up a display translation.
 // Pinned controls already have a Chinese label from desk::arrange.
+pub(crate) fn weapon_title(label: &'static str) -> &'static str {
+    match label {
+        "Pistol" => "手槍",
+        "Revolver" => "左輪手槍",
+        "SMG" => "衝鋒槍",
+        "Shotgun" => "霰彈槍",
+        "Rifle" => "步槍",
+        "Sniper" => "狙擊步槍",
+        "Heavy" => "重型武器",
+        "Launcher" => "發射器",
+        "Thrown" => "投擲物",
+        "Melee" => "近戰武器",
+        "Tool" => "工具",
+        _ => label,
+    }
+}
+
 fn weapon_row(item: &Item) -> Option<String> {
     if item.id.starts_with("weapon.") && let Some(text)=crate::weapons07::label(item.id) {
         return Some(text);
@@ -1328,7 +1353,7 @@ fn weapon_row(item: &Item) -> Option<String> {
 }
 
 pub fn label(page: &str, item: &Item) -> String {
-    if page == "武器" {
+    if page == "武器" || (item.id.starts_with(crate::tree::WEAPON_PREFIX) && weapon_child(page)) {
         return weapon_row(item).unwrap_or_else(|| item.label.to_owned());
     }
     if on_page(page) {
