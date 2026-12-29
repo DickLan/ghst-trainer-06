@@ -12,6 +12,14 @@ pub(crate) struct Order(BTreeMap<String, Vec<String>>);
 fn page_key(page: &Page) -> String {
     // A category child and its index may share a title (e.g. motorcycles).
     // Appended pages can change index when the custom model list changes.
+    // R3 stored all weapon rows under page:武器. Use that key while
+    // grouping raw rows (including late additions), but never overwrite
+    // it when saving the R4 index. Its category links are not headers.
+    if page.title == "武器"
+        && !page.items.iter().any(|i| i.header && crate::desk::weapon_group(i.id))
+    {
+        return format!("groups:{}", page.title);
+    }
     let folder = page
         .items
         .first()

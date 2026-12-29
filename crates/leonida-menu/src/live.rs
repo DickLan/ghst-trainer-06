@@ -1468,6 +1468,43 @@ mod atlas_tests {
     }
 
     #[test]
+    fn r3_weapon_order_survives_r4_index_sort_and_reload() {
+        let _one = crate::knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let file = tmp("r3-weapon-order");
+        let path = file.with_file_name("ghst-order.ini");
+        let first_pair = |rows: &[Item]| {
+            let mut ids = rows.iter().filter(|i| i.id.starts_with(crate::tree::WEAPON_PREFIX));
+            (ids.next().unwrap().id, ids.next().unwrap().id)
+        };
+        let (a, b) = first_pair(&crate::tree::pages()[2].items);
+        let extra = crate::weapons07::rows(&SESSION_07);
+        let (x, y) = first_pair(&extra);
+        let legacy = format!("page:武器\tweapons.pickup\tweapons.loadout\t{b}\t{a}\t{y}\t{x}");
+        std::fs::write(&path, format!("[ghst-order-v1]\n{legacy}\n")).unwrap();
+        for reloaded in [false, true] {
+            let raw = crate::tree::pages();
+            let mut live = Live::new(&raw, &base(), Some(file.clone()));
+            let mut menu = Menu::new(crate::desk::arrange(raw, &live), 12);
+            menu.extend_weapons(&extra, &live.order);
+            menu.jump_to(4);
+            let index = menu.page();
+            assert_eq!(index.items[1].id, if reloaded { "hdr.weapon.revolver" } else { "hdr.weapon.pistol" });
+            for (original, expected) in [(a, b), (x, y)] {
+                let child = menu.weapon_children().find(|p| p.items.iter().any(|i| i.id == original)).unwrap();
+                assert_eq!(first_pair(&child.items), (expected, original));
+            }
+            if !reloaded {
+                let mut swapped = index.clone();
+                swapped.items.swap(1, 2);
+                live.order.save_page(&file, &swapped).unwrap();
+                assert!(std::fs::read_to_string(&path).unwrap().lines().any(|line| line == legacy));
+            }
+        }
+        std::fs::remove_file(path).unwrap();
+        cleanup(&file);
+    }
+
+    #[test]
     fn sort_every_page_reload_keep_groups_and_ignore_actions() {
         let _one = crate::knobs::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let file = tmp("save-order");

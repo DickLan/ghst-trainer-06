@@ -10,9 +10,9 @@ The companion work also used ACDevkit's Kerosene as a reference for story-mode b
 
 ### Additional references for 06 R4, 2026-12-29
 
-The 06 contributors adapted the story-mode vehicle queue, protected cleanup, categorized weapon search and menu input handling from the local development builds. The repair and population changes in `more.rs` and `nat.rs` adapt selected behavior from [GHST Trainer v0.5.9](https://github.com/ghstace/ghst-trainer/tree/v0.5.9) under GPL-3.0-or-later. The release retains the v0.5.2 base, the 06 controls and the 06 preset.
+The 06 contributors adapted the story-mode vehicle queue, protected cleanup, categorized weapon search and menu input handling from the local development builds. The repair and population changes in `more.rs` and `nat.rs` adapt selected behavior from [GHST Trainer v0.5.9](https://github.com/ghstace/ghst-trainer/tree/df7f50d3d15f26a9f3787328cf58befd21a06d97) under GPL-3.0-or-later. The release retains the v0.5.2 base, the 06 controls and the 06 preset.
 
-The new vehicle checks and repair and density controls use native names and identifiers from the 1.0.2.1 NativeDB credited above (CC BY 4.0). The contributors grouped those identifiers by purpose and added local checks and Traditional Chinese messages. The vehicle retention and weapon category previews in the README were rendered by the R4 menu tests.
+The new vehicle checks and repair and density controls use native names and identifiers from the 1.0.2.1 NativeDB credited above (CC BY 4.0). The contributors grouped those identifiers by purpose and added local checks and Traditional Chinese messages. The 06 development build also supplied the build-specific layout checks and test values in `garage08.rs`. These additions are separate from the upstream v0.5.2 site tables described below. The vehicle retention and weapon category previews in the README were rendered by the R4 menu tests.
 
 ### Additional references for 06 R3, 2026-12-15
 
